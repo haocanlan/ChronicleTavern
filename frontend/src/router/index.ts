@@ -18,24 +18,8 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/',
     component: TavernShell,
-    redirect: '/plaza',
+    redirect: '/characters',
     children: [
-      {
-        path: 'plaza',
-        name: 'plaza',
-        component: SectionPlaceholderView,
-        meta: {
-          title: '公开广场',
-          subtitle: '发现社区共享的精品角色卡与世界书，一键安全深拷贝克隆开玩',
-          badge: '即将于后续里程碑开放完整检索与克隆',
-          icon: 'Compass',
-          highlights: [
-            '按题材标签、关键词与克隆热度浏览公开角色卡与世界书',
-            '克隆前完整预览角色简介、开场白与 RPG 数值规则概览',
-            '事务级深拷贝克隆至个人库，彻底隔离原作者数据与 API Key'
-          ]
-        }
-      },
       {
         path: 'characters',
         name: 'characters',
@@ -92,7 +76,7 @@ const routes: RouteRecordRaw[] = [
   },
   {
     path: '/:pathMatch(.*)*',
-    redirect: '/plaza'
+    redirect: '/characters'
   }
 ]
 
@@ -107,7 +91,7 @@ router.beforeEach(async (to) => {
 
   if (to.meta.public) {
     if (authStore.isAuthenticated) {
-      return { path: '/plaza' }
+      return { path: '/characters' }
     }
     return true
   }

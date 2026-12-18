@@ -60,7 +60,10 @@ const registerRules: FormRules = {
 }
 
 function redirectAfterAuth() {
-  const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/plaza'
+  const redirect =
+    typeof route.query.redirect === 'string' && route.query.redirect
+      ? route.query.redirect
+      : '/characters'
   router.replace(redirect)
 }
 
@@ -247,7 +250,7 @@ async function handleRegister() {
               <el-input
                 v-model="registerForm.nickname"
                 size="large"
-                placeholder="在公开广场展示的创作者昵称"
+                placeholder="在酒馆展示的创作者昵称"
                 :prefix-icon="EditPen"
               />
             </el-form-item>

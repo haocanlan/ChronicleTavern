@@ -391,7 +391,7 @@ onMounted(() => {
             个人创作者资料
           </h2>
           <p class="text-sm m-0 mt-1" style="color: var(--tavern-text-secondary)">
-            你的昵称与头像将显示在酒馆主栏以及未来公开广场发布的角色卡与世界书署名中。
+            你的昵称与头像将显示在酒馆主栏与个人创作者资料中。
           </p>
         </div>
 

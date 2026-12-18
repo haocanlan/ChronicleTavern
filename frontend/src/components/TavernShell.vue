@@ -2,7 +2,6 @@
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  Compass,
   UserFilled,
   Reading,
   MagicStick,
@@ -27,7 +26,6 @@ const themeStore = useThemeStore()
 const mobileNavOpen = ref(false)
 
 const navItems = [
-  { path: '/plaza', label: '公开广场', desc: '发现与克隆作品', icon: Compass },
   { path: '/characters', label: '我的角色库', desc: '角色卡与立绘', icon: UserFilled },
   { path: '/worldbooks', label: '世界书管理', desc: '常驻与动态词条', icon: Reading },
   { path: '/workshop', label: '灵感工坊', desc: 'AI 联合创作', icon: MagicStick },
@@ -77,7 +75,7 @@ function handleLogout() {
         <button
           type="button"
           class="flex items-center gap-3 text-left bg-transparent border-0 p-0 cursor-pointer"
-          @click="navigateTo('/plaza')"
+          @click="navigateTo('/characters')"
         >
           <div
             class="w-10 h-10 rounded-xl flex items-center justify-center tavern-amber-glow shrink-0"
@@ -110,7 +108,7 @@ function handleLogout() {
         </button>
       </div>
 
-      <!-- 6 Core Nav Links -->
+      <!-- 5 Core Nav Links -->
       <nav class="flex-1 overflow-y-auto px-3 py-4 flex flex-col gap-1.5" aria-label="主导航">
         <button
           v-for="item in navItems"
