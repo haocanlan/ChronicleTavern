@@ -1,0 +1,7 @@
+package com.chronicle.tavern.mapper;
+
+import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.chronicle.tavern.entity.ModelConfig;
+
+public interface ModelConfigMapper extends BaseMapper<ModelConfig> {
+}

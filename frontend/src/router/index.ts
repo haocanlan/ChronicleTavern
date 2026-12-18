@@ -3,6 +3,7 @@ import { useAuthStore } from '@/stores/auth'
 import TavernShell from '@/components/TavernShell.vue'
 import AuthView from '@/views/AuthView.vue'
 import SettingsView from '@/views/SettingsView.vue'
+import CharactersView from '@/views/CharactersView.vue'
 import SectionPlaceholderView from '@/views/SectionPlaceholderView.vue'
 
 const routes: RouteRecordRaw[] = [
@@ -36,17 +37,10 @@ const routes: RouteRecordRaw[] = [
       {
         path: 'characters',
         name: 'characters',
-        component: SectionPlaceholderView,
+        component: CharactersView,
         meta: {
           title: '我的角色库',
-          subtitle: '管理原创与克隆的角色卡、情绪差分立绘、RPG 属性规则与 V2 PNG 隐写导入导出',
-          badge: '即将于角色卡里程碑开放',
-          icon: 'UserFilled',
-          highlights: [
-            '兼容 SillyTavern V2 PNG 隐写图片与 JSON 角色卡双向导入导出',
-            '内置「恋爱养成」「跑团冒险」等 RPG 属性与触发规则模板',
-            '支持为角色配置情绪差分立绘与默认绑定世界书'
-          ]
+          subtitle: '管理原创角色卡、情绪差分立绘、RPG 属性规则与 SillyTavern V2 双向导入导出'
         }
       },
       {

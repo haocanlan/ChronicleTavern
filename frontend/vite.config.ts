@@ -23,6 +23,10 @@ export default defineConfig({
       '/uploads': {
         target: backendTarget,
         changeOrigin: true
+      },
+      '/presets': {
+        target: backendTarget,
+        changeOrigin: true
       }
     }
   }

@@ -17,3 +17,9 @@ tavern:
   storage:
     upload-dir: ./target/test-uploads
     url-prefix: /uploads
+  crypto:
+    master-key: TestAesGcmMasterKeyForChronicleTavernIntegrationTests2026!
+  llm:
+    connect-timeout-ms: 1500
+    read-timeout-ms: 3000
+    probe-timeout-ms: 1500

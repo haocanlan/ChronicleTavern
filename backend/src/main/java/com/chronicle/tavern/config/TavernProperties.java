@@ -11,6 +11,8 @@ public class TavernProperties {
     private Jwt jwt = new Jwt();
     private Storage storage = new Storage();
     private Cors cors = new Cors();
+    private Crypto crypto = new Crypto();
+    private Llm llm = new Llm();
 
     public Jwt getJwt() {
         return jwt;
@@ -34,6 +36,22 @@ public class TavernProperties {
 
     public void setCors(Cors cors) {
         this.cors = cors;
+    }
+
+    public Crypto getCrypto() {
+        return crypto;
+    }
+
+    public void setCrypto(Crypto crypto) {
+        this.crypto = crypto;
+    }
+
+    public Llm getLlm() {
+        return llm;
+    }
+
+    public void setLlm(Llm llm) {
+        this.llm = llm;
     }
 
     public static class Jwt {
@@ -87,6 +105,48 @@ public class TavernProperties {
 
         public void setAllowedOrigins(List<String> allowedOrigins) {
             this.allowedOrigins = allowedOrigins;
+        }
+    }
+
+    public static class Crypto {
+        private String masterKey;
+
+        public String getMasterKey() {
+            return masterKey;
+        }
+
+        public void setMasterKey(String masterKey) {
+            this.masterKey = masterKey;
+        }
+    }
+
+    public static class Llm {
+        private long connectTimeoutMs = 5000;
+        private long readTimeoutMs = 30000;
+        private long probeTimeoutMs = 8000;
+
+        public long getConnectTimeoutMs() {
+            return connectTimeoutMs;
+        }
+
+        public void setConnectTimeoutMs(long connectTimeoutMs) {
+            this.connectTimeoutMs = connectTimeoutMs;
+        }
+
+        public long getReadTimeoutMs() {
+            return readTimeoutMs;
+        }
+
+        public void setReadTimeoutMs(long readTimeoutMs) {
+            this.readTimeoutMs = readTimeoutMs;
+        }
+
+        public long getProbeTimeoutMs() {
+            return probeTimeoutMs;
+        }
+
+        public void setProbeTimeoutMs(long probeTimeoutMs) {
+            this.probeTimeoutMs = probeTimeoutMs;
         }
     }
 }

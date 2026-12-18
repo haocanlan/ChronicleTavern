@@ -13,6 +13,7 @@ import {
   Avatar
 } from '@element-plus/icons-vue'
 import AvatarUploader from '@/components/AvatarUploader.vue'
+import ModelConfigPanel from '@/components/ModelConfigPanel.vue'
 import { useAuthStore } from '@/stores/auth'
 import {
   createPersonaApi,
@@ -435,21 +436,9 @@ onMounted(() => {
       </div>
     </section>
 
-    <!-- TAB 3: Model Config Placeholder (Issue #3) -->
-    <section v-else class="max-w-3xl">
-      <div class="tavern-glass rounded-2xl p-6 sm:p-8 space-y-4">
-        <div class="flex items-center justify-between flex-wrap gap-2">
-          <h2 class="text-lg font-bold m-0" style="color: var(--tavern-text-primary)">
-            OpenAI 兼容模型与 Demo Mock 网关
-          </h2>
-          <span class="px-3 py-1 rounded-full text-xs font-semibold tavern-badge-gold">
-            即将于 Issue #3 交付
-          </span>
-        </div>
-        <p class="text-sm leading-relaxed m-0" style="color: var(--tavern-text-secondary)">
-          下一里程碑将在此接入自定义 OpenAI 兼容接口（DeepSeek、OpenAI、硅基流动、本地 Ollama 等）配置、AES-GCM 密钥加密保管、脱敏展示、一键连通性探活，以及免 Key 可直接体验的内置 Demo Mock 演示模型。
-        </p>
-      </div>
+    <!-- TAB 3: Model Config Management (Issue #3) -->
+    <section v-else>
+      <ModelConfigPanel />
     </section>
 
     <!-- Create / Edit Persona Modal -->

@@ -38,3 +38,9 @@ tavern:
     url-prefix: /uploads
   cors:
     allowed-origins: ${TAVERN_CORS_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}
+  crypto:
+    master-key: ${TAVERN_CRYPTO_MASTER_KEY:ChronicleTavernDevAesGcmMasterKey2026!ChangeInProd}
+  llm:
+    connect-timeout-ms: ${TAVERN_LLM_CONNECT_TIMEOUT_MS:5000}
+    read-timeout-ms: ${TAVERN_LLM_READ_TIMEOUT_MS:30000}
+    probe-timeout-ms: ${TAVERN_LLM_PROBE_TIMEOUT_MS:8000}
