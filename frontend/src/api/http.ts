@@ -28,6 +28,9 @@ http.interceptors.response.use(
         window.location.href = `/login?redirect=${redirect}`
       }
     }
+    if (error.code === 'ECONNABORTED' || error.message?.toLowerCase().includes('timeout')) {
+      return Promise.reject(new Error('请求超时，大模型生成耗时较长，请稍后重试或切换响应更快的模型'))
+    }
     return Promise.reject(new Error(serverMessage || error.message || '请求失败，请稍后重试'))
   }
 )

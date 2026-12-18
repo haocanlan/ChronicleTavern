@@ -5,6 +5,7 @@ import AuthView from '@/views/AuthView.vue'
 import SettingsView from '@/views/SettingsView.vue'
 import CharactersView from '@/views/CharactersView.vue'
 import WorldbooksView from '@/views/WorldbooksView.vue'
+import WorkshopView from '@/views/WorkshopView.vue'
 import SectionPlaceholderView from '@/views/SectionPlaceholderView.vue'
 
 const routes: RouteRecordRaw[] = [
@@ -56,17 +57,10 @@ const routes: RouteRecordRaw[] = [
       {
         path: 'workshop',
         name: 'workshop',
-        component: SectionPlaceholderView,
+        component: WorkshopView,
         meta: {
           title: '灵感工坊',
-          subtitle: '输入题材标签与一句脑洞，一键联合生成角色卡、RPG 规则与世界书草稿',
-          badge: '即将于 AI 灵感工坊里程碑开放',
-          icon: 'MagicStick',
-          highlights: [
-            '一句话脑洞联合生成完整角色卡 + RPG 初始属性与触发规则 + 世界书词条',
-            '支持在草稿表单中对单个字段发起局部 AI 润色或重写',
-            '确认无误后一键入库为正式角色卡与关联世界书'
-          ]
+          subtitle: '输入题材标签与一句脑洞，一键联合生成角色卡、RPG 规则与世界书草稿并支持单字段 AI 润色'
         }
       },
       {

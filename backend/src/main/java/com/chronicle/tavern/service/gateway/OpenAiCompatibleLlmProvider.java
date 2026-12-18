@@ -2,7 +2,9 @@ package com.chronicle.tavern.service.gateway;
 
 import com.chronicle.tavern.common.BusinessException;
 import com.chronicle.tavern.config.TavernProperties;
+import com.chronicle.tavern.dto.RpgTemplatePreset;
 import com.chronicle.tavern.dto.SamplingParams;
+import com.chronicle.tavern.dto.WorkshopPolishContext;
 import com.chronicle.tavern.entity.ModelConfig;
 import com.chronicle.tavern.service.CryptoService;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -269,6 +271,217 @@ public class OpenAiCompatibleLlmProvider {
             throw new BusinessException(HttpStatus.BAD_GATEWAY, "灵感工坊请求被中断");
         } catch (IOException ex) {
             throw new BusinessException(HttpStatus.BAD_GATEWAY, "调用上游模型生成草稿失败：" + ex.getMessage());
+        }
+    }
+
+    public String generateWorkshopDraftRaw(ModelConfig config, LlmWorkshopFullDraftRequest request) {
+        String idea = request != null && request.idea() != null ? request.idea().trim() : "";
+        List<String> tags = request != null && request.tags() != null ? request.tags() : List.of();
+        List<String> personalityKeywords = request != null && request.personalityKeywords() != null
+                ? request.personalityKeywords()
+                : List.of();
+        String styleHint = request != null && request.styleHint() != null ? request.styleHint().trim() : "";
+        String templateKey = request != null && request.rpgTemplateKey() != null ? request.rpgTemplateKey().trim() : "romance_sim";
+        RpgTemplatePreset template = request != null ? request.rpgTemplate() : null;
+
+        String systemPrompt = buildWorkshopGenerateSystemPrompt(templateKey, template);
+        StringBuilder userPrompt = new StringBuilder();
+        userPrompt.append("核心一句话脑洞：").append(idea);
+        if (!tags.isEmpty()) {
+            userPrompt.append("\n题材标签：").append(String.join("、", tags));
+        }
+        if (!personalityKeywords.isEmpty()) {
+            userPrompt.append("\n性格关键词：").append(String.join("、", personalityKeywords));
+        }
+        if (!styleHint.isEmpty()) {
+            userPrompt.append("\n文风补充偏好：").append(styleHint);
+        }
+        userPrompt.append("\n选定 RPG 模板：").append(template != null ? template.name() + " (" + template.templateKey() + ")" : templateKey);
+        userPrompt.append("\n请严格输出单个完整 JSON 对象，包含 characterCard 与 worldbook。");
+
+        List<Map<String, String>> messages = List.of(
+                Map.of("role", "system", "content", systemPrompt),
+                Map.of("role", "user", "content", userPrompt.toString())
+        );
+
+        return invokeCompletion(config, messages, true, "调用上游模型联合生成草稿失败");
+    }
+
+    public String polishWorkshopField(ModelConfig config, LlmWorkshopPolishRequest request) {
+        String fieldPath = request != null && request.fieldPath() != null ? request.fieldPath().trim() : "";
+        String fieldLabel = request != null && request.fieldLabel() != null && !request.fieldLabel().isBlank()
+                ? request.fieldLabel().trim()
+                : fieldPath;
+        String currentValue = request != null && request.currentValue() != null ? request.currentValue().trim() : "";
+        String instruction = request != null && request.instruction() != null ? request.instruction().trim() : "";
+        WorkshopPolishContext ctx = request != null ? request.context() : null;
+
+        String systemPrompt = "你是 ChronicleTavern（编年史酒馆）的资深角色扮演与世界观润色专家。"
+                + "请仅针对用户指定的单个字段进行高质量重写或润色，保持与角色设定、世界观和文风高度一致。"
+                + "直接输出优化后的最终纯文本内容，不要包含解释性前缀、不要包裹 Markdown 代码块、不要输出 JSON。";
+
+        StringBuilder userPrompt = new StringBuilder();
+        userPrompt.append("待润色字段：").append(fieldLabel).append(" (").append(fieldPath).append(")\n");
+        if (ctx != null) {
+            if (ctx.getCharacterName() != null && !ctx.getCharacterName().isBlank()) {
+                userPrompt.append("角色名称：").append(ctx.getCharacterName().trim()).append("\n");
+            }
+            if (ctx.getIdea() != null && !ctx.getIdea().isBlank()) {
+                userPrompt.append("原始脑洞：").append(ctx.getIdea().trim()).append("\n");
+            }
+            if (ctx.getTags() != null && !ctx.getTags().isEmpty()) {
+                userPrompt.append("题材标签：").append(String.join("、", ctx.getTags())).append("\n");
+            }
+            if (ctx.getPersonalityKeywords() != null && !ctx.getPersonalityKeywords().isEmpty()) {
+                userPrompt.append("性格关键词：").append(String.join("、", ctx.getPersonalityKeywords())).append("\n");
+            }
+            if (ctx.getCharacterDescription() != null && !ctx.getCharacterDescription().isBlank()) {
+                userPrompt.append("角色简介参考：").append(truncate(ctx.getCharacterDescription(), 260)).append("\n");
+            }
+            if (ctx.getCharacterPersonality() != null && !ctx.getCharacterPersonality().isBlank()) {
+                userPrompt.append("性格设定参考：").append(truncate(ctx.getCharacterPersonality(), 260)).append("\n");
+            }
+            if (ctx.getCharacterScenario() != null && !ctx.getCharacterScenario().isBlank()) {
+                userPrompt.append("初始场景参考：").append(truncate(ctx.getCharacterScenario(), 220)).append("\n");
+            }
+            if (ctx.getWorldbookTitle() != null && !ctx.getWorldbookTitle().isBlank()) {
+                userPrompt.append("所属世界书：").append(ctx.getWorldbookTitle().trim()).append("\n");
+            }
+            if (ctx.getEntryTitle() != null && !ctx.getEntryTitle().isBlank()) {
+                userPrompt.append("词条标题：").append(ctx.getEntryTitle().trim()).append("\n");
+            }
+            if (ctx.getEntryKeywords() != null && !ctx.getEntryKeywords().isEmpty()) {
+                userPrompt.append("词条触发关键词：").append(String.join("、", ctx.getEntryKeywords())).append("\n");
+            }
+        }
+        userPrompt.append("\n当前字段内容：\n").append(currentValue.isEmpty() ? "（空，请结合上下文直接创作）" : currentValue);
+        if (!instruction.isEmpty()) {
+            userPrompt.append("\n\n创作者定向优化要求：").append(instruction);
+        } else {
+            userPrompt.append("\n\n请提升画面感、人物张力与表达感染力，保持自然可读。");
+        }
+
+        List<Map<String, String>> messages = List.of(
+                Map.of("role", "system", "content", systemPrompt),
+                Map.of("role", "user", "content", userPrompt.toString())
+        );
+
+        return invokeCompletion(config, messages, false, "调用上游模型润色字段失败");
+    }
+
+    private String buildWorkshopGenerateSystemPrompt(String templateKey, RpgTemplatePreset template) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("你是 ChronicleTavern（编年史酒馆）的 AI 灵感工坊架构师。");
+        sb.append("请根据用户提供的一句话脑洞、题材标签、性格关键词与 RPG 模板，一次性联合生成完整的角色卡设定、配套 RPG 属性与触发规则以及配套世界书词条。\n");
+        sb.append("必须严格输出单个合法 JSON 对象，字段结构如下：\n");
+        sb.append("{\n");
+        sb.append("  \"characterCard\": {\n");
+        sb.append("    \"name\": \"角色名称\",\n");
+        sb.append("    \"description\": \"角色外貌、身份与背景简介\",\n");
+        sb.append("    \"personality\": \"性格特质、说话习惯与反差魅力\",\n");
+        sb.append("    \"scenario\": \"初始互动场景与双方关系前提\",\n");
+        sb.append("    \"firstMessage\": \"富有画面感与互动钩子的开场白\",\n");
+        sb.append("    \"exampleDialogue\": \"<START>\\n{{user}}: ...\\n{{char}}: ...\",\n");
+        sb.append("    \"systemPrompt\": \"扮演约束与文风提示词\",\n");
+        sb.append("    \"tags\": [\"标签1\", \"标签2\"],\n");
+        sb.append("    \"rpgSchema\": {\n");
+        sb.append("      \"enabled\": true,\n");
+        sb.append("      \"mode\": \"ROMANCE | TRPG | CUSTOM | NONE\",\n");
+        sb.append("      \"templateKey\": \"romance_sim | trpg_adventure | null\",\n");
+        sb.append("      \"stats\": [{\"key\":\"affection\",\"label\":\"好感度\",\"initialValue\":20,\"minValue\":0,\"maxValue\":100}],\n");
+        sb.append("      \"statusTags\": [\"初识旅人\"],\n");
+        sb.append("      \"initialItems\": [\"初始道具\"],\n");
+        sb.append("      \"triggerRules\": [\n");
+        sb.append("        {\n");
+        sb.append("          \"id\": \"rule_1\",\n");
+        sb.append("          \"name\": \"规则名\",\n");
+        sb.append("          \"enabled\": true,\n");
+        sb.append("          \"triggerMode\": \"ONCE | DYNAMIC\",\n");
+        sb.append("          \"condition\": {\"type\":\"STAT_COMPARE | STATUS_HAS | ITEM_HAS\",\"statKey\":\"affection\",\"operator\":\">=\",\"targetValue\":60,\"tagOrItem\":null},\n");
+        sb.append("          \"milestoneTitle\": \"里程碑标题\",\n");
+        sb.append("          \"hiddenPersonaInjection\": \"满足条件后注入给模型的隐藏人设与剧情转变指令\"\n");
+        sb.append("        }\n");
+        sb.append("      ]\n");
+        sb.append("    }\n");
+        sb.append("  },\n");
+        sb.append("  \"worldbook\": {\n");
+        sb.append("    \"title\": \"配套世界书标题\",\n");
+        sb.append("    \"description\": \"世界观总体概述\",\n");
+        sb.append("    \"tags\": [\"标签1\", \"标签2\"],\n");
+        sb.append("    \"entries\": [\n");
+        sb.append("      {\"title\":\"词条标题\",\"triggerMode\":\"CONSTANT | KEYWORD\",\"keywords\":[\"关键词1\"],\"content\":\"设定正文\",\"priority\":100,\"enabled\":true}\n");
+        sb.append("    ]\n");
+        sb.append("  }\n");
+        sb.append("}\n");
+        sb.append("硬性约束：\n");
+        if ("none".equalsIgnoreCase(templateKey)) {
+            sb.append("1. RPG 模板选择为 none，请设置 rpgSchema.enabled = false, mode = \"NONE\"。\n");
+        } else {
+            sb.append("1. rpgSchema.enabled 必须为 true，生成贴合题材的初始 stats（确保 minValue <= initialValue <= maxValue，key 为唯一英文标识）以及 2～3 条 triggerRules。\n");
+            if (template != null && template.schema() != null) {
+                sb.append("   参考模板「").append(template.name()).append("」（mode=").append(template.mode())
+                        .append("，templateKey=").append(template.templateKey()).append("），并结合用户脑洞深度定制里程碑与隐藏人设。\n");
+            }
+        }
+        sb.append("2. worldbook.entries 必须生成 3～5 条结构化词条，至少包含 1 条 CONSTANT（常驻总纲）与 2 条 KEYWORD（关键词动态触发，且 keywords 非空）。\n");
+        sb.append("3. 只返回合法 JSON 对象，不要附加额外解释。");
+        return sb.toString();
+    }
+
+    private String invokeCompletion(
+            ModelConfig config,
+            List<Map<String, String>> messages,
+            boolean jsonObjectMode,
+            String errorPrefix
+    ) {
+        String baseUrl = normalizeAndValidateBaseUrl(config.getBaseUrl());
+        String apiKey = cryptoService.decrypt(config.getApiKeyCipher());
+        SamplingParams params = parseSamplingParams(config.getSamplingParamsJson());
+
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("model", config.getModelName());
+        body.put("messages", messages);
+        body.put("stream", false);
+        if (jsonObjectMode) {
+            body.put("response_format", Map.of("type", "json_object"));
+        }
+        applySamplingParams(body, params);
+
+        String requestJson;
+        try {
+            requestJson = objectMapper.writeValueAsString(body);
+        } catch (JsonProcessingException ex) {
+            throw new IllegalStateException("序列化灵感工坊请求失败", ex);
+        }
+
+        long readTimeoutMs = properties.getLlm() != null ? properties.getLlm().getReadTimeoutMs() : 30000;
+        HttpRequest httpRequest = HttpRequest.newBuilder()
+                .uri(URI.create(baseUrl + "/chat/completions"))
+                .timeout(Duration.ofMillis(Math.max(500, readTimeoutMs)))
+                .header("Authorization", "Bearer " + apiKey)
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(requestJson, StandardCharsets.UTF_8))
+                .build();
+
+        try {
+            HttpResponse<String> response = httpClient.send(httpRequest, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (response.statusCode() >= 400) {
+                throw new BusinessException(HttpStatus.BAD_GATEWAY,
+                        "上游模型接口返回错误（HTTP " + response.statusCode() + "）：" + truncate(response.body(), 200));
+            }
+            JsonNode root = objectMapper.readTree(response.body());
+            JsonNode contentNode = root.path("choices").path(0).path("message").path("content");
+            if (contentNode.isMissingNode() || !contentNode.isTextual() || contentNode.asText().isBlank()) {
+                throw new BusinessException(HttpStatus.BAD_GATEWAY, "上游模型未返回有效的生成内容");
+            }
+            return contentNode.asText();
+        } catch (BusinessException ex) {
+            throw ex;
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new BusinessException(HttpStatus.BAD_GATEWAY, "灵感工坊请求被中断");
+        } catch (IOException ex) {
+            throw new BusinessException(HttpStatus.BAD_GATEWAY, errorPrefix + "：" + ex.getMessage());
         }
     }
 

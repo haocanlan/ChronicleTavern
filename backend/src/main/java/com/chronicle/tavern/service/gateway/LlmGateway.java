@@ -10,4 +10,8 @@ public interface LlmGateway {
     void streamChat(ModelConfig config, LlmChatRequest request, Consumer<LlmStreamEvent> eventConsumer);
 
     JsonNode generateWorkshopDraft(ModelConfig config, LlmWorkshopRequest request);
+
+    String generateWorkshopDraftRaw(ModelConfig config, LlmWorkshopFullDraftRequest request);
+
+    String polishWorkshopField(ModelConfig config, LlmWorkshopPolishRequest request);
 }

@@ -42,5 +42,5 @@ tavern:
     master-key: ${TAVERN_CRYPTO_MASTER_KEY:ChronicleTavernDevAesGcmMasterKey2026!ChangeInProd}
   llm:
     connect-timeout-ms: ${TAVERN_LLM_CONNECT_TIMEOUT_MS:5000}
-    read-timeout-ms: ${TAVERN_LLM_READ_TIMEOUT_MS:30000}
+    read-timeout-ms: ${TAVERN_LLM_READ_TIMEOUT_MS:120000}
     probe-timeout-ms: ${TAVERN_LLM_PROBE_TIMEOUT_MS:8000}

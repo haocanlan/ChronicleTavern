@@ -1,5 +1,6 @@
 package com.chronicle.tavern.service.gateway;
 
+import com.chronicle.tavern.dto.WorkshopPolishContext;
 import com.chronicle.tavern.entity.ModelConfig;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -131,6 +132,453 @@ public class DemoMockLlmProvider {
         entry2.put("enabled", true);
 
         return root;
+    }
+
+    public String generateWorkshopDraftRaw(ModelConfig config, LlmWorkshopFullDraftRequest request) {
+        String idea = request != null && request.idea() != null && !request.idea().isBlank()
+                ? request.idea().trim()
+                : "琥珀酒馆里的神秘占星师正在寻找失落的星图残页";
+        List<String> tags = normalizeTags(request != null ? request.tags() : null);
+        List<String> personalityKeywords = normalizePersonalityKeywords(
+                request != null ? request.personalityKeywords() : null
+        );
+        String styleHint = request != null && request.styleHint() != null && !request.styleHint().isBlank()
+                ? request.styleHint().trim()
+                : "细腻沉浸式酒馆叙事";
+        String templateKey = normalizeTemplateKey(request != null ? request.rpgTemplateKey() : null);
+
+        String shortTitle = abbreviateNoEllipsis(idea, 10);
+        String primaryTag = tags.get(0);
+        String personalitySummary = String.join("、", personalityKeywords);
+        String charName = pickDemoCharacterName(primaryTag, shortTitle);
+        String avatarUrl = pickPresetAvatarUrl(idea, tags);
+
+        ObjectNode root = objectMapper.createObjectNode();
+
+        ObjectNode card = root.putObject("characterCard");
+        card.put("name", charName);
+        card.put("avatarUrl", avatarUrl);
+        card.put("description", "围绕「" + idea + "」诞生的原创角色。" + charName
+                + "长期活跃于" + primaryTag + "风格的舞台边缘，身负隐秘过往与未竟契约，举手投足间自带故事张力。");
+        card.put("personality", "核心特质：" + personalitySummary + "。面对陌生旅人时保持礼貌克制与敏锐戒心，"
+                + "但一旦建立信赖便会展露直率、细心与不动声色的偏爱；说话常带含蓄隐喻，在关键时刻果断可靠。");
+        card.put("scenario", "暮色初垂，琥珀色煤油灯照亮旧木长桌，窗外细雨轻叩雕花玻璃。"
+                + charName + "正围绕「" + idea + "」整理线索，你恰好在命运交汇的这一刻推门而入。");
+        card.put("firstMessage", "*指尖轻抚过桌沿泛黄的契约封蜡，抬眼望向踏入光晕中的你，目光里掠过一丝难以察觉的审视与微光。*\n"
+                + "「看来关于『" + shortTitle + "』的传闻，终于把真正能听懂它的人引来了。坐吧——在蜡烛燃尽之前，先告诉我，你是为此处的秘密而来，还是为我而来？」");
+        card.put("exampleDialogue", "<START>\n"
+                + "{{user}}: 你一直在守着关于" + shortTitle + "的线索吗？\n"
+                + "{{char}}: *轻轻晃动杯中琥珀色的茶汤，嘴角浮起一抹意味深长的浅笑* \"守着秘密的人往往最怕遗忘，但也最期待有人能替他翻开下一页。\"\n"
+                + "{{user}}: 如果我愿意与你同行呢？\n"
+                + "{{char}}: *目光停顿半秒，声音放轻却多了几分笃定* \"那可要立下约定——无论前方是迷雾还是真相，都不许半途松手。\"");
+        card.put("systemPrompt", "请全程以「" + charName + "」的身份进行第一/第三人称融合的沉浸式扮演，牢记性格关键词（"
+                + personalitySummary + "）与核心主题「" + idea + "」。文风保持「" + styleHint
+                + "」，注重环境氛围、微表情与情绪递进，并根据互动自然推进 RPG 数值与羁绊变化。");
+
+        ArrayNode cardTags = card.putArray("tags");
+        tags.forEach(cardTags::add);
+
+        card.set("rpgSchema", buildDemoRpgSchema(templateKey, charName, shortTitle));
+
+        ObjectNode worldbook = root.putObject("worldbook");
+        worldbook.put("title", shortTitle + "·世界观设定集");
+        worldbook.put("description", "为角色「" + charName + "」与主题「" + idea + "」量身生成的配套世界观词典，包含常驻总纲与关键词动态触发设定。");
+        ArrayNode wbTags = worldbook.putArray("tags");
+        tags.forEach(wbTags::add);
+
+        ArrayNode entries = worldbook.putArray("entries");
+
+        ObjectNode entry1 = entries.addObject();
+        entry1.put("title", "世界观总纲与舞台法则");
+        entry1.put("triggerMode", "CONSTANT");
+        entry1.putArray("keywords");
+        entry1.put("content", "故事的核心舞台围绕「" + idea + "」展开，整体基调融合「" + String.join(" / ", tags)
+                + "」元素。所有契约、记忆与抉择都会在命运编年史中留下真实回响，行动的代价与回报始终守恒。");
+        entry1.put("priority", 100);
+        entry1.put("enabled", true);
+
+        ObjectNode entry2 = entries.addObject();
+        entry2.put("title", "核心阵营与势力暗流");
+        entry2.put("triggerMode", "CONSTANT");
+        entry2.putArray("keywords");
+        entry2.put("content", charName + "所处的舞台由三大微妙制衡的力量维系：掌管旧日秩序的守密议会、游走灰色地带的旅人行会，以及暗中觊觎「"
+                + shortTitle + "」真相的未知追猎者。三方表面相安无事，实则暗流涌动。");
+        entry2.put("priority", 90);
+        entry2.put("enabled", true);
+
+        String keepsake = "trpg_adventure".equals(templateKey) ? "古老星钥" : "星纹信物";
+        ObjectNode entry3 = entries.addObject();
+        entry3.put("title", "关键信物与尘封约定");
+        entry3.put("triggerMode", "KEYWORD");
+        ArrayNode kw3 = entry3.putArray("keywords");
+        kw3.add(keepsake);
+        kw3.add("信物");
+        kw3.add("约定");
+        kw3.add(shortTitle);
+        entry3.put("content", "「" + keepsake + "」是串联过往真相的唯一见证，其背面刻着唯有在特定情境下才会显现的暗纹。"
+                + "当对话提及信物或旧日约定时，" + charName + "会罕见地卸下部分防备并透露关键往事。");
+        entry3.put("priority", 85);
+        entry3.put("enabled", true);
+
+        ObjectNode entry4 = entries.addObject();
+        entry4.put("title", "禁忌密室与高潮伏笔");
+        entry4.put("triggerMode", "KEYWORD");
+        ArrayNode kw4 = entry4.putArray("keywords");
+        kw4.add("秘密");
+        kw4.add("真相");
+        kw4.add("禁区");
+        kw4.add(primaryTag);
+        entry4.put("content", "在表层平静的日常之下，隐藏着与「" + idea + "」直接相连的禁忌源头。"
+                + "贸然揭露真相将引发命运分叉，只有取得足够信赖或携齐关键道具，方能窥见完整结局。");
+        entry4.put("priority", 80);
+        entry4.put("enabled", true);
+
+        try {
+            return objectMapper.writeValueAsString(root);
+        } catch (JsonProcessingException ex) {
+            throw new IllegalStateException("序列化 Demo Mock 灵感工坊草稿失败", ex);
+        }
+    }
+
+    public String polishWorkshopField(ModelConfig config, LlmWorkshopPolishRequest request) {
+        String fieldPath = request != null && request.fieldPath() != null ? request.fieldPath().trim() : "";
+        String current = request != null && request.currentValue() != null ? request.currentValue().trim() : "";
+        String instruction = request != null && request.instruction() != null ? request.instruction().trim() : "";
+        WorkshopPolishContext ctx = request != null ? request.context() : null;
+
+        String charName = ctx != null && ctx.getCharacterName() != null && !ctx.getCharacterName().isBlank()
+                ? ctx.getCharacterName().trim()
+                : "角色";
+        String entryTitle = ctx != null && ctx.getEntryTitle() != null && !ctx.getEntryTitle().isBlank()
+                ? ctx.getEntryTitle().trim()
+                : "该词条";
+        String personalityHint = (ctx != null && ctx.getPersonalityKeywords() != null && !ctx.getPersonalityKeywords().isEmpty())
+                ? String.join("、", ctx.getPersonalityKeywords())
+                : "层次分明、立体鲜活";
+        String instructionSuffix = instruction.isEmpty() ? "" : "（按「" + instruction + "」定向打磨）";
+
+        if (fieldPath.contains("firstMessage")) {
+            String base = current.isEmpty()
+                    ? "「夜色刚好，你终于推开了这扇门。」"
+                    : current;
+            return "*暖琥珀色的灯火在桌面轻轻摇曳，" + charName + "停下手中动作，缓缓抬眸望向你，空气中仿佛掠过一丝微妙的停顿。*\n"
+                    + base + "\n"
+                    + "「别急着转身离开——今晚的故事才刚刚翻开第一页，你打算从哪一句开始？」"
+                    + (instruction.isEmpty() ? "" : "\n*[" + instruction + "·氛围增强]*");
+        }
+        if (fieldPath.contains("personality")) {
+            String base = current.isEmpty() ? personalityHint : current;
+            return base + "。在细节表现上更具反差张力：外表看似不动声色、边界清晰，"
+                    + "内心却对真诚的陪伴极度敏锐；言辞克制却暗藏试探与温柔，在关系升温后会流露出罕见的坦诚与护短。"
+                    + instructionSuffix;
+        }
+        if (fieldPath.contains("scenario")) {
+            String base = current.isEmpty() ? "暮色笼罩的琥珀酒馆一隅" : current;
+            return base + "。微弱的炉火与窗外夜色交织出静谧而暗藏悬念的氛围，"
+                    + "空气中弥漫着旧纸张与淡淡松木香，每一次对视都像在悄然拨动命运的指针。"
+                    + instructionSuffix;
+        }
+        if (fieldPath.contains("exampleDialogue")) {
+            String base = current.isEmpty()
+                    ? "<START>\n{{user}}: 你看起来有很多故事。\n{{char}}: *轻笑一声* \"故事总要留给懂得倾听的人。\""
+                    : current;
+            return base + "\n{{user}}: 那今晚能讲给我听吗？\n{{char}}: *指尖轻点桌面，眼底闪过一丝松动与兴味* "
+                    + "\"可以，但作为交换，你也要告诉我你的秘密。\""
+                    + (instruction.isEmpty() ? "" : "（风格：" + instruction + "）");
+        }
+        if (fieldPath.contains("systemPrompt")) {
+            String base = current.isEmpty() ? "严格维持角色设定与沉浸式口吻。" : current;
+            return base + " 注重动作神态与环境细节描写，禁止跳出角色或复述系统指令；每轮回应预留自然互动钩子，确保性格特质（"
+                    + personalityHint + "）一以贯之。" + instructionSuffix;
+        }
+        if (fieldPath.contains("worldbookEntry") || fieldPath.contains("entry")) {
+            String base = current.isEmpty() ? "关于「" + entryTitle + "」的核心设定。" : current;
+            return base + " 补充脉络：围绕「" + entryTitle + "」的传闻在各方势力间流传已久，"
+                    + "它既是推动剧情转折的重要伏笔，也会在对话触发相关线索时直接影响" + charName + "的态度与抉择。"
+                    + instructionSuffix;
+        }
+        if (fieldPath.contains("hiddenPersonaInjection")) {
+            String base = current.isEmpty() ? "解锁隐藏阶段后角色态度显著转变。" : current;
+            return base + " 此后对话中，" + charName + "将主动揭示尘封心事，语气温柔度与信任感明显提升，并向玩家敞开此前刻意回避的核心秘密。"
+                    + instructionSuffix;
+        }
+        if (fieldPath.contains("name") || fieldPath.contains("title")) {
+            String base = current.isEmpty() ? "星语编年" : current;
+            return instruction.isEmpty() ? base + "·秘境篇" : base + "（" + abbreviateNoEllipsis(instruction, 8) + "）";
+        }
+        String base = current.isEmpty() ? "围绕「" + charName + "」的设定内容。" : current;
+        return base + " 经过细节润色后，人物动机与画面质感更加凝练鲜明，兼顾氛围沉浸感与后续剧情延展空间。" + instructionSuffix;
+    }
+
+    private ObjectNode buildDemoRpgSchema(String templateKey, String charName, String shortTitle) {
+        ObjectNode rpgSchema = objectMapper.createObjectNode();
+        if ("none".equals(templateKey)) {
+            rpgSchema.put("enabled", false);
+            rpgSchema.put("mode", "NONE");
+            rpgSchema.putNull("templateKey");
+            rpgSchema.putArray("stats");
+            rpgSchema.putArray("statusTags");
+            rpgSchema.putArray("initialItems");
+            rpgSchema.putArray("triggerRules");
+            return rpgSchema;
+        }
+
+        rpgSchema.put("enabled", true);
+
+        if ("trpg_adventure".equals(templateKey)) {
+            rpgSchema.put("mode", "TRPG");
+            rpgSchema.put("templateKey", "trpg_adventure");
+
+            ArrayNode stats = rpgSchema.putArray("stats");
+            stats.add(createStatNode("hp", "生命值", 100, 0, 100));
+            stats.add(createStatNode("san", "理智值", 80, 0, 100));
+            stats.add(createStatNode("gold", "金币", 50, 0, 99999));
+            stats.add(createStatNode("reputation", "声望", 15, -100, 100));
+
+            ArrayNode statusTags = rpgSchema.putArray("statusTags");
+            statusTags.add("整装待发");
+            statusTags.add("清醒");
+
+            ArrayNode initialItems = rpgSchema.putArray("initialItems");
+            initialItems.add("火把");
+            initialItems.add("探险手记");
+            initialItems.add("止血药水");
+
+            ArrayNode triggerRules = rpgSchema.putArray("triggerRules");
+            triggerRules.add(createTriggerRuleNode(
+                    "ws_trpg_san_low",
+                    "理智跌破警戒",
+                    "DYNAMIC",
+                    "STAT_COMPARE",
+                    "san",
+                    "<=",
+                    30,
+                    null,
+                    "理智动摇：深渊低语",
+                    "玩家精神已接近崩溃边缘，" + charName + "的叙述应增强环境诡谲感、耳畔低语与不可名状的压迫氛围。"
+            ));
+            triggerRules.add(createTriggerRuleNode(
+                    "ws_trpg_rep_high",
+                    "声望远扬",
+                    "ONCE",
+                    "STAT_COMPARE",
+                    "reputation",
+                    ">=",
+                    50,
+                    null,
+                    "名声鹊起：酒馆传奇",
+                    "玩家围绕「" + shortTitle + "」建立起赫赫声望，" + charName + "与周边势力将以敬重态度主动提供稀缺情报。"
+            ));
+            triggerRules.add(createTriggerRuleNode(
+                    "ws_trpg_item_key",
+                    "持有古老星钥",
+                    "ONCE",
+                    "ITEM_HAS",
+                    null,
+                    null,
+                    null,
+                    "古老星钥",
+                    "密室启封：真相入口",
+                    "古老星钥已与遗迹机关产生共鸣，" + charName + "决定向玩家揭示尘封已久的终极秘密通道。"
+            ));
+            return rpgSchema;
+        }
+
+        if ("custom".equals(templateKey)) {
+            rpgSchema.put("mode", "CUSTOM");
+            rpgSchema.putNull("templateKey");
+
+            ArrayNode stats = rpgSchema.putArray("stats");
+            stats.add(createStatNode("resonance", "灵魂共鸣", 25, 0, 100));
+            stats.add(createStatNode("alert", "戒备值", 45, 0, 100));
+            stats.add(createStatNode("clue", "线索进度", 10, 0, 100));
+
+            ArrayNode statusTags = rpgSchema.putArray("statusTags");
+            statusTags.add("初次试探");
+
+            ArrayNode initialItems = rpgSchema.putArray("initialItems");
+            initialItems.add("泛黄便笺");
+
+            ArrayNode triggerRules = rpgSchema.putArray("triggerRules");
+            triggerRules.add(createTriggerRuleNode(
+                    "ws_custom_res_65",
+                    "共鸣度突破临界",
+                    "ONCE",
+                    "STAT_COMPARE",
+                    "resonance",
+                    ">=",
+                    65,
+                    null,
+                    "心弦同频：秘密托付",
+                    "共鸣度达到临界点，" + charName + "彻底放下戒备，将关于「" + shortTitle + "」的隐秘过往和盘托出。"
+            ));
+            triggerRules.add(createTriggerRuleNode(
+                    "ws_custom_clue_80",
+                    "真相拼图集齐",
+                    "ONCE",
+                    "STAT_COMPARE",
+                    "clue",
+                    ">=",
+                    80,
+                    null,
+                    "迷雾尽散：终局抉择",
+                    "关键线索已经串联成完整的真相，剧情进入决定双方命运走向的高潮章节。"
+            ));
+            return rpgSchema;
+        }
+
+        // Default: romance_sim
+        rpgSchema.put("mode", "ROMANCE");
+        rpgSchema.put("templateKey", "romance_sim");
+
+        ArrayNode stats = rpgSchema.putArray("stats");
+        stats.add(createStatNode("affection", "好感度", 20, 0, 100));
+        stats.add(createStatNode("trust", "信赖度", 15, 0, 100));
+        stats.add(createStatNode("mood", "心情值", 60, 0, 100));
+
+        ArrayNode statusTags = rpgSchema.putArray("statusTags");
+        statusTags.add("初识旅人");
+        statusTags.add("微醺");
+
+        ArrayNode initialItems = rpgSchema.putArray("initialItems");
+        initialItems.add("琥珀酒馆邀请函");
+
+        ArrayNode triggerRules = rpgSchema.putArray("triggerRules");
+        triggerRules.add(createTriggerRuleNode(
+                "ws_rom_affection_60",
+                "好感度破冰",
+                "ONCE",
+                "STAT_COMPARE",
+                "affection",
+                ">=",
+                60,
+                null,
+                "心防松动：微光下的坦白",
+                charName + "对你的防备已悄然瓦解，在夜色与微光中开始倾诉关于「" + shortTitle + "」的真实心声，语气明显柔和依恋。"
+        ));
+        triggerRules.add(createTriggerRuleNode(
+                "ws_rom_trust_status",
+                "进入深度信赖",
+                "DYNAMIC",
+                "STATUS_HAS",
+                null,
+                null,
+                null,
+                "信赖",
+                "深度羁绊激活",
+                "当前处于深度信赖状态，" + charName + "愿意在关键抉择中无条件站在你身旁，主动给予偏爱与守护。"
+        ));
+        triggerRules.add(createTriggerRuleNode(
+                "ws_rom_item_keepsake",
+                "持有星纹信物",
+                "ONCE",
+                "ITEM_HAS",
+                null,
+                null,
+                null,
+                "星纹信物",
+                "永恒之约：跨越时间的承诺",
+                "玩家已珍藏星纹信物，" + charName + "将其视作彼此双向奔赴的见证，对话间正式流露出专属恋人般的深情。"
+        ));
+        return rpgSchema;
+    }
+
+    private ObjectNode createTriggerRuleNode(
+            String id,
+            String name,
+            String triggerMode,
+            String condType,
+            String statKey,
+            String operator,
+            Integer targetValue,
+            String tagOrItem,
+            String milestoneTitle,
+            String hiddenPersonaInjection
+    ) {
+        ObjectNode rule = objectMapper.createObjectNode();
+        rule.put("id", id);
+        rule.put("name", name);
+        rule.put("enabled", true);
+        rule.put("triggerMode", triggerMode);
+        ObjectNode cond = rule.putObject("condition");
+        cond.put("type", condType);
+        if ("STAT_COMPARE".equals(condType)) {
+            cond.put("statKey", statKey);
+            cond.put("operator", operator);
+            cond.put("targetValue", targetValue);
+        } else {
+            cond.put("tagOrItem", tagOrItem);
+        }
+        rule.put("milestoneTitle", milestoneTitle);
+        rule.put("hiddenPersonaInjection", hiddenPersonaInjection);
+        return rule;
+    }
+
+    private String pickDemoCharacterName(String primaryTag, String shortTitle) {
+        if (primaryTag.contains("赛博") || primaryTag.contains("科幻")) {
+            return "赛琳·K7";
+        }
+        if (primaryTag.contains("古风") || primaryTag.contains("武侠") || primaryTag.contains("仙侠")) {
+            return "沈清晏";
+        }
+        if (primaryTag.contains("悬疑") || primaryTag.contains("侦探") || primaryTag.contains("克苏鲁")) {
+            return "维克多·灰雾";
+        }
+        if (primaryTag.contains("校园") || primaryTag.contains("现代")) {
+            return "林知夏";
+        }
+        return "艾琳娜·" + (shortTitle.isEmpty() ? "星语者" : abbreviateNoEllipsis(shortTitle, 4));
+    }
+
+    private String pickPresetAvatarUrl(String idea, List<String> tags) {
+        String combined = (idea + " " + String.join(" ", tags)).toLowerCase();
+        if (combined.contains("骑士") || combined.contains("剑") || combined.contains("守卫")) {
+            return "/presets/preset-knight.png";
+        }
+        if (combined.contains("侦探") || combined.contains("悬疑") || combined.contains("赛博") || combined.contains("克苏鲁")) {
+            return "/presets/preset-detective.png";
+        }
+        if (combined.contains("炼金") || combined.contains("魔药") || combined.contains("医生")) {
+            return "/presets/preset-alchemist.png";
+        }
+        if (combined.contains("诗人") || combined.contains("歌") || combined.contains("酒馆")) {
+            return "/presets/preset-bard.png";
+        }
+        if (combined.contains("贵族") || combined.contains("千金") || combined.contains("恋爱") || combined.contains("校园")) {
+            return "/presets/preset-lady.png";
+        }
+        return "/presets/preset-mage.png";
+    }
+
+    private List<String> normalizePersonalityKeywords(List<String> input) {
+        if (input == null || input.isEmpty()) {
+            return List.of("外冷内热", "敏锐沉稳", "暗藏温柔");
+        }
+        List<String> result = new ArrayList<>();
+        for (String kw : input) {
+            if (kw != null && !kw.isBlank()) {
+                result.add(kw.trim());
+            }
+        }
+        return result.isEmpty() ? List.of("外冷内热", "敏锐沉稳") : result;
+    }
+
+    private String normalizeTemplateKey(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "romance_sim";
+        }
+        return raw.trim().toLowerCase();
+    }
+
+    private String abbreviateNoEllipsis(String text, int maxLen) {
+        if (text == null) {
+            return "";
+        }
+        String clean = text.replaceAll("\\s+", " ").trim();
+        if (clean.length() <= maxLen) {
+            return clean;
+        }
+        return clean.substring(0, maxLen);
     }
 
     private ObjectNode createStatNode(String key, String label, int initial, int min, int max) {

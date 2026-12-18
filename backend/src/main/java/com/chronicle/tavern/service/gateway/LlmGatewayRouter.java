@@ -36,4 +36,20 @@ public class LlmGatewayRouter implements LlmGateway {
         }
         return openAiCompatibleLlmProvider.generateWorkshopDraft(config, request);
     }
+
+    @Override
+    public String generateWorkshopDraftRaw(ModelConfig config, LlmWorkshopFullDraftRequest request) {
+        if (config != null && Boolean.TRUE.equals(config.getIsBuiltinMock())) {
+            return demoMockLlmProvider.generateWorkshopDraftRaw(config, request);
+        }
+        return openAiCompatibleLlmProvider.generateWorkshopDraftRaw(config, request);
+    }
+
+    @Override
+    public String polishWorkshopField(ModelConfig config, LlmWorkshopPolishRequest request) {
+        if (config != null && Boolean.TRUE.equals(config.getIsBuiltinMock())) {
+            return demoMockLlmProvider.polishWorkshopField(config, request);
+        }
+        return openAiCompatibleLlmProvider.polishWorkshopField(config, request);
+    }
 }
