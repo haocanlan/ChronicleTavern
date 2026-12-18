@@ -4,6 +4,7 @@ import TavernShell from '@/components/TavernShell.vue'
 import AuthView from '@/views/AuthView.vue'
 import SettingsView from '@/views/SettingsView.vue'
 import CharactersView from '@/views/CharactersView.vue'
+import WorldbooksView from '@/views/WorldbooksView.vue'
 import SectionPlaceholderView from '@/views/SectionPlaceholderView.vue'
 
 const routes: RouteRecordRaw[] = [
@@ -46,17 +47,10 @@ const routes: RouteRecordRaw[] = [
       {
         path: 'worldbooks',
         name: 'worldbooks',
-        component: SectionPlaceholderView,
+        component: WorldbooksView,
         meta: {
           title: '世界书管理',
-          subtitle: '模块化维护常驻世界总纲与关键词动态触发词条，按优先级注入剧情上下文',
-          badge: '即将于世界书里程碑开放',
-          icon: 'Reading',
-          highlights: [
-            '支持 CONSTANT 常驻生效与 KEYWORD 关键词动态触发词条',
-            '按优先级排序与独立启用开关，精细控制上下文 Token 预算',
-            '支持绑定为角色默认世界书或上架公开广场共享'
-          ]
+          subtitle: '模块化维护常驻世界总纲与关键词动态触发词条，按优先级注入剧情上下文'
         }
       },
       {

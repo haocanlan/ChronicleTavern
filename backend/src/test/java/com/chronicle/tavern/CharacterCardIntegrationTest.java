@@ -106,6 +106,19 @@ class CharacterCardIntegrationTest extends AbstractIntegrationTest {
         JsonNode romanceSchema = objectMapper.readTree(templatesRes.getResponse().getContentAsString(StandardCharsets.UTF_8))
                 .path("data").get(0).path("schema");
 
+        // Create a real worldbook owned by Alice for default worldbook binding
+        MvcResult wbRes = mockMvc.perform(post("/api/worldbooks")
+                        .header("Authorization", alice.bearerHeader())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "title", "旧港酒馆编年史",
+                                "description", "旧港与半精灵酒馆的世界观总纲"
+                        ))))
+                .andExpect(status().isCreated())
+                .andReturn();
+        Long aliceWorldbookId = objectMapper.readTree(wbRes.getResponse().getContentAsString(StandardCharsets.UTF_8))
+                .path("data").path("id").asLong();
+
         // 1. Create Card 1 with emotionSprites (mixed case & whitespace -> normalized) + rpgSchema + tags
         Map<String, Object> createCard1 = new LinkedHashMap<>();
         createCard1.put("name", "琥珀酒馆老板娘·菲娜");
@@ -122,7 +135,7 @@ class CharacterCardIntegrationTest extends AbstractIntegrationTest {
                 "angry", "   " // blank value should be dropped
         ));
         createCard1.put("rpgSchema", romanceSchema);
-        createCard1.put("defaultWorldbookId", 42L);
+        createCard1.put("defaultWorldbookId", aliceWorldbookId);
         createCard1.put("tags", List.of("奇幻", " 恋爱 ", "奇幻", ""));
 
         MvcResult c1Res = mockMvc.perform(post("/api/characters")
@@ -136,7 +149,8 @@ class CharacterCardIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.data.emotionSprites.shy").value("/uploads/sprites/fiona-shy.png"))
                 .andExpect(jsonPath("$.data.emotionSprites.angry").doesNotExist())
                 .andExpect(jsonPath("$.data.tags.length()").value(2))
-                .andExpect(jsonPath("$.data.defaultWorldbookId").value(42))
+                .andExpect(jsonPath("$.data.defaultWorldbookId").value(aliceWorldbookId))
+                .andExpect(jsonPath("$.data.defaultWorldbookTitle").value("旧港酒馆编年史"))
                 .andExpect(jsonPath("$.data.rpgSchema.mode").value("ROMANCE"))
                 .andReturn();
         Long card1Id = objectMapper.readTree(c1Res.getResponse().getContentAsString(StandardCharsets.UTF_8))
@@ -658,7 +672,7 @@ class CharacterCardIntegrationTest extends AbstractIntegrationTest {
                 "sad", "/uploads/sprites/astra-sad.png"
         ));
         card.put("rpgSchema", rpgSchema);
-        card.put("defaultWorldbookId", 101L);
+        card.put("defaultWorldbookId", null);
         card.put("tags", List.of("跑团", "星象", "奇幻"));
         return card;
     }

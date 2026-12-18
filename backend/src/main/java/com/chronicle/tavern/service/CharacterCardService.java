@@ -35,6 +35,7 @@ public class CharacterCardService {
     );
 
     private final CharacterCardMapper characterCardMapper;
+    private final WorldbookService worldbookService;
     private final RpgTemplateService rpgTemplateService;
     private final PngSteganographyService pngSteganographyService;
     private final SillyTavernV2Service sillyTavernV2Service;
@@ -43,6 +44,7 @@ public class CharacterCardService {
 
     public CharacterCardService(
             CharacterCardMapper characterCardMapper,
+            WorldbookService worldbookService,
             RpgTemplateService rpgTemplateService,
             PngSteganographyService pngSteganographyService,
             SillyTavernV2Service sillyTavernV2Service,
@@ -50,6 +52,7 @@ public class CharacterCardService {
             ObjectMapper objectMapper
     ) {
         this.characterCardMapper = characterCardMapper;
+        this.worldbookService = worldbookService;
         this.rpgTemplateService = rpgTemplateService;
         this.pngSteganographyService = pngSteganographyService;
         this.sillyTavernV2Service = sillyTavernV2Service;
@@ -75,8 +78,13 @@ public class CharacterCardService {
         String trimmedKeyword = keyword == null ? "" : keyword.trim().toLowerCase(Locale.ROOT);
         String trimmedTag = tag == null ? "" : tag.trim();
 
+        Map<Long, String> wbTitles = worldbookService.resolveOwnedWorldbookTitles(
+                currentUserId,
+                cards.stream().map(CharacterCard::getDefaultWorldbookId).toList()
+        );
+
         return cards.stream()
-                .map(this::toResponse)
+                .map(card -> toResponse(card, wbTitles.get(card.getDefaultWorldbookId())))
                 .filter(card -> matchesTag(card, trimmedTag))
                 .filter(card -> matchesKeyword(card, trimmedKeyword))
                 .toList();
@@ -90,6 +98,7 @@ public class CharacterCardService {
     @Transactional
     public CharacterCardResponse create(Long currentUserId, CharacterCardRequest request) {
         ValidatedCardPayload payload = validateAndPrepare(request);
+        Long defaultWorldbookId = validateOwnedWorldbookBinding(request.getDefaultWorldbookId(), currentUserId);
 
         CharacterCard entity = new CharacterCard();
         entity.setUserId(currentUserId);
@@ -103,7 +112,7 @@ public class CharacterCardService {
         entity.setAvatarUrl(payload.avatarUrl());
         entity.setEmotionSpritesJson(payload.emotionSpritesJson());
         entity.setRpgSchemaJson(payload.rpgSchemaJson());
-        entity.setDefaultWorldbookId(request.getDefaultWorldbookId());
+        entity.setDefaultWorldbookId(defaultWorldbookId);
         entity.setTagsJson(payload.tagsJson());
         entity.setIsPublic(false);
         entity.setCloneCount(0);
@@ -118,6 +127,7 @@ public class CharacterCardService {
     public CharacterCardResponse update(Long id, Long currentUserId, CharacterCardRequest request) {
         requireOwnedCard(id, currentUserId, "无权修改他人的角色卡");
         ValidatedCardPayload payload = validateAndPrepare(request);
+        Long defaultWorldbookId = validateOwnedWorldbookBinding(request.getDefaultWorldbookId(), currentUserId);
 
         characterCardMapper.update(null, new LambdaUpdateWrapper<CharacterCard>()
                 .eq(CharacterCard::getId, id)
@@ -132,7 +142,7 @@ public class CharacterCardService {
                 .set(CharacterCard::getAvatarUrl, payload.avatarUrl())
                 .set(CharacterCard::getEmotionSpritesJson, payload.emotionSpritesJson())
                 .set(CharacterCard::getRpgSchemaJson, payload.rpgSchemaJson())
-                .set(CharacterCard::getDefaultWorldbookId, request.getDefaultWorldbookId())
+                .set(CharacterCard::getDefaultWorldbookId, defaultWorldbookId)
                 .set(CharacterCard::getTagsJson, payload.tagsJson()));
 
         CharacterCard updated = characterCardMapper.selectById(id);
@@ -148,6 +158,9 @@ public class CharacterCardService {
     @Transactional
     public CharacterCardResponse importFromJson(Long currentUserId, String rawJson) {
         CharacterCardRequest request = sillyTavernV2Service.parseToRequest(rawJson);
+        request.setDefaultWorldbookId(
+                worldbookService.findOwnedWorldbookIdOrNull(request.getDefaultWorldbookId(), currentUserId)
+        );
         return create(currentUserId, request);
     }
 
@@ -196,6 +209,9 @@ public class CharacterCardService {
         CharacterCardRequest request = sillyTavernV2Service.parseToRequest(charaJson);
         // Validate RPG schema before persisting the PNG file to avoid orphaned uploads
         rpgTemplateService.validateAndNormalize(request.getRpgSchema());
+        request.setDefaultWorldbookId(
+                worldbookService.findOwnedWorldbookIdOrNull(request.getDefaultWorldbookId(), currentUserId)
+        );
         String storedAvatarUrl = fileStorageService.storeBytes(pngBytes, "cards", "png");
         request.setAvatarUrl(storedAvatarUrl);
         return create(currentUserId, request);
@@ -317,7 +333,26 @@ public class CharacterCardService {
         return card;
     }
 
+    private Long validateOwnedWorldbookBinding(Long defaultWorldbookId, Long currentUserId) {
+        if (defaultWorldbookId == null) {
+            return null;
+        }
+        return worldbookService.requireOwnedWorldbookForBinding(defaultWorldbookId, currentUserId).getId();
+    }
+
     private CharacterCardResponse toResponse(CharacterCard entity) {
+        String wbTitle = null;
+        if (entity.getDefaultWorldbookId() != null) {
+            Map<Long, String> titles = worldbookService.resolveOwnedWorldbookTitles(
+                    entity.getUserId(),
+                    List.of(entity.getDefaultWorldbookId())
+            );
+            wbTitle = titles.get(entity.getDefaultWorldbookId());
+        }
+        return toResponse(entity, wbTitle);
+    }
+
+    private CharacterCardResponse toResponse(CharacterCard entity, String defaultWorldbookTitle) {
         return new CharacterCardResponse(
                 entity.getId(),
                 entity.getUserId(),
@@ -332,6 +367,7 @@ public class CharacterCardService {
                 sillyTavernV2Service.readEmotionSprites(entity.getEmotionSpritesJson()),
                 sillyTavernV2Service.readRpgSchema(entity.getRpgSchemaJson()),
                 entity.getDefaultWorldbookId(),
+                defaultWorldbookTitle,
                 sillyTavernV2Service.readTags(entity.getTagsJson()),
                 Boolean.TRUE.equals(entity.getIsPublic()),
                 entity.getCloneCount() != null ? entity.getCloneCount() : 0,

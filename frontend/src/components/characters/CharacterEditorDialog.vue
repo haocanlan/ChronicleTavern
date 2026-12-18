@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { reactive, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { Plus } from '@element-plus/icons-vue'
+import { Plus, Reading } from '@element-plus/icons-vue'
 import AvatarUploader from '@/components/AvatarUploader.vue'
 import EmotionSpritesEditor from './EmotionSpritesEditor.vue'
 import RpgSchemaEditor from './RpgSchemaEditor.vue'
@@ -11,6 +12,7 @@ import {
   getRpgTemplatesApi,
   updateCharacterApi
 } from '@/api/character'
+import { listWorldbooksApi } from '@/api/worldbook'
 import { resolveMediaUrl } from '@/api/http'
 import {
   cloneRpgSchema,
@@ -21,6 +23,7 @@ import {
   type RpgSchemaConfig,
   type RpgTemplatePreset
 } from '@/types/character'
+import type { WorldbookResponse } from '@/types/worldbook'
 
 const props = defineProps<{
   visible: boolean
@@ -32,6 +35,8 @@ const emit = defineEmits<{
   (e: 'saved', card: CharacterCardResponse): void
 }>()
 
+const router = useRouter()
+
 type EditorTab = 'basic' | 'sprites' | 'rpg'
 const activeTab = ref<EditorTab>('basic')
 const saving = ref(false)
@@ -42,6 +47,8 @@ const presetsLoading = ref(false)
 const rpgTemplates = ref<RpgTemplatePreset[]>([])
 const templatesLoading = ref(false)
 const metadataLoaded = ref(false)
+const worldbooks = ref<WorldbookResponse[]>([])
+const worldbooksLoading = ref(false)
 
 const form = reactive<{
   name: string
@@ -122,16 +129,33 @@ function hydrateForm(card: CharacterCardResponse | null) {
   form.rpgSchema = cloneRpgSchema(card.rpgSchema)
 }
 
+async function loadMyWorldbooks() {
+  worldbooksLoading.value = true
+  try {
+    worldbooks.value = await listWorldbooksApi()
+  } catch {
+    worldbooks.value = []
+  } finally {
+    worldbooksLoading.value = false
+  }
+}
+
 watch(
   () => props.visible,
   (isOpen) => {
     if (isOpen) {
       hydrateForm(props.character)
       ensureMetadataLoaded()
+      loadMyWorldbooks()
     }
   },
   { immediate: true }
 )
+
+function goManageWorldbooks() {
+  emit('update:visible', false)
+  router.push('/worldbooks')
+}
 
 function addTag() {
   const cleaned = newTagInput.value.trim()
@@ -409,6 +433,65 @@ function closeDialog() {
                 </el-tag>
               </div>
             </div>
+          </div>
+
+          <!-- Default Worldbook Binding -->
+          <div
+            class="rounded-xl p-4 border space-y-2"
+            style="background: var(--tavern-surface); border-color: var(--tavern-border-subtle)"
+          >
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5 text-xs font-semibold" style="color: var(--tavern-text-secondary)">
+                <el-icon style="color: var(--tavern-accent-bright)"><Reading /></el-icon>
+                <span>默认关联世界书</span>
+              </div>
+              <el-button link size="small" type="primary" @click="goManageWorldbooks">
+                前往管理世界书
+              </el-button>
+            </div>
+
+            <div class="flex flex-col sm:flex-row sm:items-center gap-2">
+              <el-select
+                v-model="form.defaultWorldbookId"
+                clearable
+                filterable
+                :loading="worldbooksLoading"
+                placeholder="不绑定默认世界书（开聊时不自动加载）"
+                class="flex-1"
+                @clear="form.defaultWorldbookId = null"
+              >
+                <el-option
+                  v-for="wb in worldbooks"
+                  :key="wb.id"
+                  :label="`${wb.title}（${wb.entryCount} 条词条）`"
+                  :value="wb.id"
+                >
+                  <div class="flex items-center justify-between gap-3">
+                    <span class="truncate">{{ wb.title }}</span>
+                    <span class="text-xs opacity-70 shrink-0">
+                      {{ wb.entryCount }} 条词条 · {{ wb.constantEntryCount }} 常驻
+                    </span>
+                  </div>
+                </el-option>
+              </el-select>
+
+              <el-button
+                v-if="form.defaultWorldbookId !== null"
+                plain
+                size="small"
+                @click="form.defaultWorldbookId = null"
+              >
+                解除绑定
+              </el-button>
+            </div>
+
+            <p class="text-[11px] m-0" style="color: var(--tavern-text-muted)">
+              {{
+                worldbooks.length > 0
+                  ? '仅展示归属当前账号的世界书；绑定后开启该角色新会话时将自动加载对应世界观词条。'
+                  : '你尚未创建个人世界书，可点击右上角「前往管理世界书」创建后再回来绑定。'
+              }}
+            </p>
           </div>
 
           <!-- Description & Personality -->

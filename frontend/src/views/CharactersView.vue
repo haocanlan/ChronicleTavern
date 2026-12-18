@@ -7,6 +7,7 @@ import {
   Edit,
   Picture,
   Plus,
+  Reading,
   Search,
   UploadFilled,
   UserFilled
@@ -432,6 +433,15 @@ onBeforeUnmount(() => {
                 >
                   <el-icon :size="11"><Picture /></el-icon>
                   {{ getSpriteCount(card) }} 张差分立绘
+                </span>
+
+                <span
+                  v-if="card.defaultWorldbookTitle"
+                  class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] max-w-44 truncate tavern-badge-keyword"
+                  :title="`默认世界书：${card.defaultWorldbookTitle}`"
+                >
+                  <el-icon :size="11" class="shrink-0"><Reading /></el-icon>
+                  <span class="truncate">{{ card.defaultWorldbookTitle }}</span>
                 </span>
               </div>
             </div>

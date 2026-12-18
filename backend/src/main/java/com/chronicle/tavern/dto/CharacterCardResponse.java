@@ -20,6 +20,7 @@ public record CharacterCardResponse(
         Map<String, String> emotionSprites,
         RpgSchemaConfig rpgSchema,
         Long defaultWorldbookId,
+        String defaultWorldbookTitle,
         List<String> tags,
         boolean isPublic,
         int cloneCount,

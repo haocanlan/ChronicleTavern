@@ -85,6 +85,7 @@ export interface CharacterCardResponse {
   emotionSprites: Record<string, string>
   rpgSchema: RpgSchemaConfig | null
   defaultWorldbookId: number | null
+  defaultWorldbookTitle?: string | null
   tags: string[]
   isPublic: boolean
   cloneCount: number
