@@ -1,0 +1,174 @@
+@import "tailwindcss";
+
+:root,
+html[data-theme="dark"] {
+  --tavern-bg-base: #0d0b10;
+  --tavern-bg-gradient: radial-gradient(circle at 14% 12%, rgba(217, 155, 56, 0.14), transparent 38%),
+    radial-gradient(circle at 86% 18%, rgba(138, 63, 45, 0.14), transparent 42%),
+    radial-gradient(circle at 50% 92%, rgba(92, 68, 128, 0.12), transparent 46%),
+    linear-gradient(160deg, #0d0b10 0%, #141019 52%, #100d14 100%);
+  --tavern-surface: rgba(24, 20, 31, 0.72);
+  --tavern-surface-strong: rgba(31, 25, 40, 0.86);
+  --tavern-surface-hover: rgba(45, 36, 58, 0.78);
+  --tavern-sidebar: rgba(18, 15, 24, 0.84);
+  --tavern-border: rgba(217, 155, 56, 0.18);
+  --tavern-border-subtle: rgba(255, 244, 224, 0.08);
+  --tavern-text-primary: #f4ede2;
+  --tavern-text-secondary: #b5a998;
+  --tavern-text-muted: #7f7467;
+  --tavern-accent: #d99b38;
+  --tavern-accent-bright: #f2be66;
+  --tavern-accent-soft: rgba(217, 155, 56, 0.16);
+  --tavern-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+
+  /* Element Plus dark overrides harmonized with warm tavern amber */
+  --el-color-primary: #d99b38;
+  --el-color-primary-light-3: #e3b05e;
+  --el-color-primary-light-5: #ecc585;
+  --el-color-primary-light-7: #f4daac;
+  --el-color-primary-light-9: rgba(217, 155, 56, 0.16);
+  --el-color-primary-dark-2: #b97d22;
+  --el-bg-color: #191521;
+  --el-bg-color-overlay: #201a2a;
+  --el-fill-color-blank: rgba(255, 250, 240, 0.04);
+  --el-border-color: rgba(217, 155, 56, 0.22);
+  --el-border-color-light: rgba(255, 244, 224, 0.1);
+  --el-text-color-primary: #f4ede2;
+  --el-text-color-regular: #d4c9ba;
+  --el-text-color-secondary: #9d9081;
+}
+
+html[data-theme="light"] {
+  --tavern-bg-base: #f5efe4;
+  --tavern-bg-gradient: radial-gradient(circle at 12% 10%, rgba(217, 155, 56, 0.18), transparent 40%),
+    radial-gradient(circle at 88% 16%, rgba(186, 114, 62, 0.14), transparent 44%),
+    linear-gradient(160deg, #f8f3ea 0%, #f2e9da 55%, #ede2cf 100%);
+  --tavern-surface: rgba(255, 252, 246, 0.78);
+  --tavern-surface-strong: rgba(255, 253, 249, 0.94);
+  --tavern-surface-hover: rgba(246, 236, 219, 0.88);
+  --tavern-sidebar: rgba(252, 247, 238, 0.86);
+  --tavern-border: rgba(176, 121, 40, 0.22);
+  --tavern-border-subtle: rgba(74, 52, 28, 0.09);
+  --tavern-text-primary: #261d14;
+  --tavern-text-secondary: #625241;
+  --tavern-text-muted: #8b7965;
+  --tavern-accent: #b87718;
+  --tavern-accent-bright: #9e620c;
+  --tavern-accent-soft: rgba(184, 119, 24, 0.13);
+  --tavern-shadow: 0 14px 36px rgba(68, 45, 18, 0.1);
+
+  --el-color-primary: #b87718;
+  --el-color-primary-light-3: #cb913b;
+  --el-color-primary-light-5: #dcad68;
+  --el-color-primary-light-7: #ebc996;
+  --el-color-primary-light-9: rgba(184, 119, 24, 0.12);
+  --el-color-primary-dark-2: #935d0e;
+  --el-bg-color: #fffdf9;
+  --el-bg-color-overlay: #fffcf6;
+  --el-fill-color-blank: rgba(255, 255, 255, 0.85);
+  --el-border-color: rgba(176, 121, 40, 0.24);
+  --el-border-color-light: rgba(74, 52, 28, 0.12);
+  --el-text-color-primary: #261d14;
+  --el-text-color-regular: #4a3c2d;
+  --el-text-color-secondary: #766451;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  min-height: 100%;
+  margin: 0;
+  padding: 0;
+  font-family: "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  background-color: var(--tavern-bg-base);
+  background-image: var(--tavern-bg-gradient);
+  background-attachment: fixed;
+  color: var(--tavern-text-primary);
+  transition: background-color 0.25s ease, color 0.25s ease;
+}
+
+.tavern-glass {
+  background: var(--tavern-surface);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid var(--tavern-border);
+  box-shadow: var(--tavern-shadow);
+}
+
+.tavern-glass-soft {
+  background: var(--tavern-surface);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--tavern-border-subtle);
+}
+
+.tavern-card-hover {
+  transition: transform 0.2s ease, border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.tavern-card-hover:hover {
+  transform: translateY(-2px);
+  border-color: var(--tavern-accent);
+  background: var(--tavern-surface-hover);
+}
+
+.tavern-amber-glow {
+  box-shadow: 0 0 0 1px rgba(217, 155, 56, 0.25), 0 8px 24px rgba(217, 155, 56, 0.18);
+}
+
+.tavern-badge-gold {
+  background: var(--tavern-accent-soft);
+  color: var(--tavern-accent-bright);
+  border: 1px solid var(--tavern-border);
+}
+
+/* Dialog & Element Plus glass polish */
+.el-dialog {
+  background: var(--tavern-surface-strong) !important;
+  backdrop-filter: blur(22px);
+  border: 1px solid var(--tavern-border) !important;
+  border-radius: 16px !important;
+  box-shadow: var(--tavern-shadow) !important;
+}
+
+.el-message-box {
+  background: var(--tavern-surface-strong) !important;
+  border: 1px solid var(--tavern-border) !important;
+  border-radius: 14px !important;
+}
+
+.el-button--primary {
+  --el-button-bg-color: var(--tavern-accent);
+  --el-button-border-color: var(--tavern-accent);
+  --el-button-hover-bg-color: var(--tavern-accent-bright);
+  --el-button-hover-border-color: var(--tavern-accent-bright);
+  --el-button-text-color: #16100a;
+  font-weight: 600;
+}
+
+html[data-theme="light"] .el-button--primary {
+  --el-button-text-color: #fffdf8;
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(217, 155, 56, 0.25);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(217, 155, 56, 0.45);
+}

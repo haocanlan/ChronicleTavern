@@ -1,0 +1,40 @@
+server:
+  port: ${SERVER_PORT:8080}
+
+spring:
+  application:
+    name: chronicle-tavern
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: ${DB_URL:jdbc:mysql://127.0.0.1:3306/chronicle_tavern?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false&createDatabaseIfNotExist=true}
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:123456}
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:db/schema.sql
+      encoding: UTF-8
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
+  jackson:
+    date-format: yyyy-MM-dd HH:mm:ss
+    time-zone: Asia/Shanghai
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    db-config:
+      id-type: auto
+
+tavern:
+  jwt:
+    secret: ${TAVERN_JWT_SECRET:ChronicleTavernSuperSecretKeyForJwtSigning2026MustBeAtLeast32Chars!}
+    expiration-seconds: ${TAVERN_JWT_EXPIRATION:604800}
+  storage:
+    upload-dir: ${TAVERN_UPLOAD_DIR:./uploads}
+    url-prefix: /uploads
+  cors:
+    allowed-origins: ${TAVERN_CORS_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}

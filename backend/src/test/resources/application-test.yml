@@ -1,0 +1,19 @@
+spring:
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: ${TEST_DB_URL:jdbc:mysql://127.0.0.1:3306/chronicle_tavern_test?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false&createDatabaseIfNotExist=true}
+    username: ${TEST_DB_USERNAME:${DB_USERNAME:root}}
+    password: ${TEST_DB_PASSWORD:${DB_PASSWORD:123456}}
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:db/schema.sql
+      encoding: UTF-8
+
+tavern:
+  jwt:
+    secret: TestSecretKeyForChronicleTavernIntegrationTestsMustBeLongEnough2026!
+    expiration-seconds: 3600
+  storage:
+    upload-dir: ./target/test-uploads
+    url-prefix: /uploads
