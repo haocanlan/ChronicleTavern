@@ -36,6 +36,7 @@ const knownTags = ref<string[]>([])
 const selectedWorldbookId = ref<number | null>(null)
 const selectedDetail = ref<WorldbookDetailResponse | null>(null)
 const detailLoading = ref(false)
+const entriesScrollRef = ref<HTMLElement | null>(null)
 
 const entryKeyword = ref('')
 const entryModeFilter = ref<'ALL' | WorldbookTriggerMode>('ALL')
@@ -128,10 +129,14 @@ async function fetchWorldbooks(refreshTags = false, preferredSelectId?: number |
 }
 
 async function selectWorldbook(id: number) {
+  const switched = selectedWorldbookId.value !== id
   selectedWorldbookId.value = id
   detailLoading.value = true
   try {
     selectedDetail.value = await getWorldbookApi(id)
+    if (switched) {
+      entriesScrollRef.value?.scrollTo({ top: 0 })
+    }
   } catch (err) {
     ElMessage.error(err instanceof Error ? err.message : '加载世界书详情失败')
   } finally {
@@ -277,10 +282,10 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="space-y-6">
+  <div class="flex flex-col gap-4 lg:flex-1 lg:min-h-0 lg:h-full lg:overflow-hidden">
     <!-- Top Header & Filter Bar -->
-    <section class="tavern-glass rounded-2xl p-5 space-y-4">
-      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+    <section class="tavern-glass rounded-2xl p-4 space-y-3 shrink-0">
+      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div>
           <h2 class="text-lg font-bold m-0" style="color: var(--tavern-text-primary)">
             世界书管理 ({{ worldbooks.length }})
@@ -299,7 +304,7 @@ onBeforeUnmount(() => {
 
       <!-- Search & Tag Filters -->
       <div
-        class="pt-4 border-t flex flex-col md:flex-row md:items-center gap-3"
+        class="pt-3 border-t flex flex-col md:flex-row md:items-center gap-3"
         style="border-color: var(--tavern-border-subtle)"
       >
         <el-input
@@ -312,7 +317,7 @@ onBeforeUnmount(() => {
           @clear="fetchWorldbooks(false)"
         />
 
-        <div class="flex flex-wrap items-center gap-1.5 flex-1">
+        <div class="flex flex-wrap items-center gap-1.5 flex-1 max-h-20 overflow-y-auto">
           <button
             type="button"
             class="px-3 py-1 rounded-full text-xs font-medium border cursor-pointer transition-all"
@@ -407,134 +412,148 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <!-- Master-Detail Workspace -->
-    <div v-else class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-      <!-- Left Column: Worldbook Shelf -->
-      <aside class="lg:col-span-4 space-y-3">
-        <article
-          v-for="wb in worldbooks"
-          :key="wb.id"
-          class="tavern-glass rounded-2xl p-4 cursor-pointer transition-all space-y-3"
-          :style="
-            selectedWorldbookId === wb.id
-              ? {
-                  borderColor: 'var(--tavern-accent)',
-                  background: 'var(--tavern-surface-hover)',
-                  boxShadow: '0 0 0 1px var(--tavern-accent), var(--tavern-shadow)'
-                }
-              : undefined
-          "
-          @click="selectWorldbook(wb.id)"
+    <!-- Master-Detail Independent Two-Pane Workspace -->
+    <div
+      v-else
+      class="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:flex-1 lg:min-h-0 lg:overflow-hidden"
+    >
+      <!-- Left Pane: Worldbook Shelf (independently scrollable) -->
+      <aside
+        class="lg:col-span-4 tavern-glass rounded-2xl flex flex-col lg:h-full lg:min-h-0 overflow-hidden"
+        data-testid="worldbooks-list-pane"
+      >
+        <div
+          class="px-4 py-3 border-b flex items-center justify-between gap-2 shrink-0"
+          style="border-color: var(--tavern-border-subtle)"
         >
-          <div class="flex items-start justify-between gap-2">
-            <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-2">
-                <el-icon class="shrink-0" style="color: var(--tavern-accent-bright)">
-                  <Collection />
-                </el-icon>
-                <h3 class="text-sm font-bold m-0 truncate" style="color: var(--tavern-text-primary)">
-                  {{ wb.title }}
-                </h3>
-              </div>
-              <p
-                class="text-xs m-0 mt-1.5 line-clamp-2 leading-relaxed"
-                style="color: var(--tavern-text-secondary)"
-              >
-                {{ wb.description || '暂无简介' }}
-              </p>
-            </div>
-
-            <div class="flex items-center gap-1 shrink-0" @click.stop>
-              <el-button
-                size="small"
-                text
-                :icon="Edit"
-                title="编辑世界书"
-                @click="openEditWorldbook(wb)"
-              />
-              <el-button
-                size="small"
-                text
-                type="danger"
-                :icon="Delete"
-                title="删除世界书"
-                @click="handleDeleteWorldbook(wb)"
-              />
-            </div>
-          </div>
-
-          <div v-if="wb.tags && wb.tags.length > 0" class="flex flex-wrap gap-1">
-            <span
-              v-for="tag in wb.tags.slice(0, 4)"
-              :key="tag"
-              class="px-2 py-0.5 rounded-md text-[11px]"
-              style="background: var(--tavern-accent-soft); color: var(--tavern-accent-bright)"
-            >
-              # {{ tag }}
+          <div class="flex items-center gap-2 min-w-0">
+            <el-icon class="shrink-0" style="color: var(--tavern-accent-bright)">
+              <Collection />
+            </el-icon>
+            <span class="text-sm font-bold truncate" style="color: var(--tavern-text-primary)">
+              世界书列表
             </span>
           </div>
+          <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold tavern-badge-gold shrink-0">
+            {{ worldbooks.length }} 本
+          </span>
+        </div>
 
-          <div
-            class="pt-2.5 border-t flex items-center justify-between text-[11px]"
-            style="border-color: var(--tavern-border-subtle); color: var(--tavern-text-muted)"
+        <div class="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 space-y-2.5">
+          <article
+            v-for="wb in worldbooks"
+            :key="wb.id"
+            class="rounded-xl p-3.5 border cursor-pointer transition-all space-y-2.5"
+            :style="
+              selectedWorldbookId === wb.id
+                ? {
+                    borderColor: 'var(--tavern-accent)',
+                    background: 'var(--tavern-surface-hover)',
+                    boxShadow: '0 0 0 1px var(--tavern-accent)'
+                  }
+                : {
+                    borderColor: 'var(--tavern-border-subtle)',
+                    background: 'var(--tavern-surface)'
+                  }
+            "
+            @click="selectWorldbook(wb.id)"
           >
-            <span>共 {{ wb.entryCount }} 条词条</span>
-            <span>{{ wb.constantEntryCount }} 常驻 · {{ wb.enabledEntryCount }} 启用</span>
-          </div>
-        </article>
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-2">
+                  <el-icon class="shrink-0" style="color: var(--tavern-accent-bright)">
+                    <Collection />
+                  </el-icon>
+                  <h3 class="text-sm font-bold m-0 truncate" style="color: var(--tavern-text-primary)">
+                    {{ wb.title }}
+                  </h3>
+                </div>
+                <p
+                  class="text-xs m-0 mt-1.5 line-clamp-2 leading-relaxed"
+                  style="color: var(--tavern-text-secondary)"
+                >
+                  {{ wb.description || '暂无简介' }}
+                </p>
+              </div>
+
+              <div class="flex items-center gap-1 shrink-0" @click.stop>
+                <el-button
+                  size="small"
+                  text
+                  :icon="Edit"
+                  title="编辑世界书"
+                  @click="openEditWorldbook(wb)"
+                />
+                <el-button
+                  size="small"
+                  text
+                  type="danger"
+                  :icon="Delete"
+                  title="删除世界书"
+                  @click="handleDeleteWorldbook(wb)"
+                />
+              </div>
+            </div>
+
+            <div v-if="wb.tags && wb.tags.length > 0" class="flex flex-wrap gap-1">
+              <span
+                v-for="tag in wb.tags.slice(0, 4)"
+                :key="tag"
+                class="px-2 py-0.5 rounded-md text-[11px]"
+                style="background: var(--tavern-accent-soft); color: var(--tavern-accent-bright)"
+              >
+                # {{ tag }}
+              </span>
+            </div>
+
+            <div
+              class="pt-2 border-t flex items-center justify-between text-[11px]"
+              style="border-color: var(--tavern-border-subtle); color: var(--tavern-text-muted)"
+            >
+              <span>共 {{ wb.entryCount }} 条词条</span>
+              <span>{{ wb.constantEntryCount }} 常驻 · {{ wb.enabledEntryCount }} 启用</span>
+            </div>
+          </article>
+        </div>
       </aside>
 
-      <!-- Right Column: Selected Worldbook Detail & Entries -->
-      <section class="lg:col-span-8 space-y-4">
+      <!-- Right Pane: Selected Worldbook Detail & Entries (independently scrollable) -->
+      <section
+        class="lg:col-span-8 tavern-glass rounded-2xl flex flex-col lg:h-full lg:min-h-0 overflow-hidden"
+        data-testid="worldbooks-entries-pane"
+      >
         <div
           v-if="detailLoading && !selectedDetail"
-          class="tavern-glass rounded-2xl p-10 text-center text-sm"
+          class="flex-1 flex items-center justify-center p-10 text-center text-sm"
           style="color: var(--tavern-text-secondary)"
         >
           正在展开世界书词条...
         </div>
 
         <template v-else-if="selectedDetail">
-          <!-- Selected Worldbook Header -->
-          <div class="tavern-glass rounded-2xl p-5 space-y-4">
-            <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-              <div class="min-w-0 flex-1 space-y-2">
-                <div class="flex flex-wrap items-center gap-2">
-                  <h3 class="text-lg font-bold m-0" style="color: var(--tavern-text-primary)">
-                    {{ selectedDetail.title }}
-                  </h3>
-                  <span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold tavern-badge-gold">
-                    {{ selectedDetail.entryCount }} 条词条
-                  </span>
-                  <span
-                    class="px-2.5 py-0.5 rounded-full text-[11px]"
-                    style="
-                      background: rgba(255, 255, 255, 0.05);
-                      color: var(--tavern-text-secondary);
-                      border: 1px solid var(--tavern-border-subtle);
-                    "
-                  >
-                    {{ selectedDetail.constantEntryCount }} 常驻 / {{ selectedDetail.entryCount - selectedDetail.constantEntryCount }} 关键词触发
-                  </span>
-                </div>
-
-                <p
-                  class="text-sm m-0 leading-relaxed whitespace-pre-wrap"
-                  style="color: var(--tavern-text-secondary)"
+          <!-- Pinned Right Pane Header & Entry Filters -->
+          <div
+            class="px-5 py-3.5 border-b space-y-3 shrink-0"
+            style="border-color: var(--tavern-border-subtle)"
+          >
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div class="flex flex-wrap items-center gap-2 min-w-0">
+                <h3 class="text-base font-bold m-0 truncate" style="color: var(--tavern-text-primary)">
+                  {{ selectedDetail.title }}
+                </h3>
+                <span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold tavern-badge-gold shrink-0">
+                  {{ selectedDetail.entryCount }} 条词条
+                </span>
+                <span
+                  class="px-2.5 py-0.5 rounded-full text-[11px] shrink-0"
+                  style="
+                    background: rgba(255, 255, 255, 0.05);
+                    color: var(--tavern-text-secondary);
+                    border: 1px solid var(--tavern-border-subtle);
+                  "
                 >
-                  {{ selectedDetail.description || '暂无世界观简介，可点击「编辑世界书」补充背景说明。' }}
-                </p>
-
-                <div v-if="selectedDetail.tags.length > 0" class="flex flex-wrap gap-1.5 pt-1">
-                  <span
-                    v-for="tag in selectedDetail.tags"
-                    :key="tag"
-                    class="px-2.5 py-0.5 rounded-md text-xs"
-                    style="background: var(--tavern-accent-soft); color: var(--tavern-accent-bright)"
-                  >
-                    # {{ tag }}
-                  </span>
-                </div>
+                  {{ selectedDetail.constantEntryCount }} 常驻 / {{ selectedDetail.entryCount - selectedDetail.constantEntryCount }} 关键词触发
+                </span>
               </div>
 
               <div class="flex flex-wrap items-center gap-2 shrink-0">
@@ -548,10 +567,7 @@ onBeforeUnmount(() => {
             </div>
 
             <!-- Entry Filters -->
-            <div
-              class="pt-4 border-t flex flex-col sm:flex-row sm:items-center gap-2.5"
-              style="border-color: var(--tavern-border-subtle)"
-            >
+            <div class="flex flex-col sm:flex-row sm:items-center gap-2">
               <el-input
                 v-model="entryKeyword"
                 clearable
@@ -575,130 +591,175 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <!-- Entries Empty State -->
+          <!-- Independently Scrollable Worldbook Overview + Entries List -->
           <div
-            v-if="selectedDetail.entries.length === 0"
-            class="tavern-glass rounded-2xl p-10 text-center space-y-3"
+            ref="entriesScrollRef"
+            class="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-3"
           >
-            <div class="text-sm font-semibold" style="color: var(--tavern-text-primary)">
-              这本世界书还没有设定词条
-            </div>
-            <p class="text-xs m-0" style="color: var(--tavern-text-secondary)">
-              添加「常驻生效」词条锚定核心世界观，或添加「关键词动态触发」词条在特定话题出现时按需注入细节。
-            </p>
-            <el-button type="primary" size="small" :icon="Plus" @click="openCreateEntry">
-              添加第一条词条
-            </el-button>
-          </div>
-
-          <div
-            v-else-if="filteredEntries.length === 0"
-            class="tavern-glass rounded-2xl p-8 text-center text-sm"
-            style="color: var(--tavern-text-secondary)"
-          >
-            没有符合当前筛选条件的设定词条。
-          </div>
-
-          <!-- Entries List (sorted by priority DESC, id ASC) -->
-          <div v-else class="space-y-3">
-            <article
-              v-for="entry in filteredEntries"
-              :key="entry.id"
-              class="tavern-glass rounded-2xl p-4 space-y-3 transition-opacity"
-              :class="entry.enabled ? 'opacity-100' : 'opacity-65'"
+            <!-- Worldbook Description & Tags Summary -->
+            <div
+              class="rounded-xl px-4 py-3 border space-y-2"
+              style="
+                background: var(--tavern-surface);
+                border-color: var(--tavern-border-subtle);
+              "
             >
-              <div class="flex flex-wrap items-start justify-between gap-3">
-                <div class="min-w-0 flex-1 space-y-1.5">
-                  <div class="flex flex-wrap items-center gap-2">
-                    <h4 class="text-sm font-bold m-0" style="color: var(--tavern-text-primary)">
-                      {{ entry.title }}
-                    </h4>
-
-                    <span
-                      v-if="entry.triggerMode === 'CONSTANT'"
-                      class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold tavern-badge-gold"
-                    >
-                      <el-icon :size="11"><Star /></el-icon>
-                      常驻生效
-                    </span>
-                    <span
-                      v-else
-                      class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold tavern-badge-keyword"
-                    >
-                      <el-icon :size="11"><Key /></el-icon>
-                      关键词触发
-                    </span>
-
-                    <span
-                      class="px-2 py-0.5 rounded-full text-[11px] font-mono"
-                      style="
-                        background: rgba(255, 255, 255, 0.05);
-                        color: var(--tavern-text-secondary);
-                        border: 1px solid var(--tavern-border-subtle);
-                      "
-                    >
-                      优先级 {{ entry.priority }}
-                    </span>
-                  </div>
-
-                  <!-- Trigger Keywords -->
-                  <div
-                    v-if="entry.triggerMode === 'KEYWORD' && entry.keywords.length > 0"
-                    class="flex flex-wrap items-center gap-1.5 pt-0.5"
-                  >
-                    <span class="text-[11px]" style="color: var(--tavern-text-muted)">触发词：</span>
-                    <span
-                      v-for="kw in entry.keywords"
-                      :key="kw"
-                      class="px-2 py-0.5 rounded-md text-[11px]"
-                      style="
-                        background: var(--tavern-accent-soft);
-                        color: var(--tavern-accent-bright);
-                      "
-                    >
-                      {{ kw }}
-                    </span>
-                  </div>
-                </div>
-
-                <!-- Right Controls: Enabled Switch + Edit + Delete -->
-                <div class="flex items-center gap-2 shrink-0">
-                  <el-switch
-                    :model-value="entry.enabled"
-                    :loading="togglingEntryIds.has(entry.id)"
-                    size="small"
-                    inline-prompt
-                    active-text="启"
-                    inactive-text="停"
-                    @change="(val: string | number | boolean) => handleToggleEntryEnabled(entry, val)"
-                  />
-                  <el-button size="small" plain :icon="Edit" @click="openEditEntry(entry)">
-                    编辑
-                  </el-button>
-                  <el-button
-                    size="small"
-                    type="danger"
-                    plain
-                    :icon="Delete"
-                    @click="handleDeleteEntry(entry)"
-                  >
-                    删除
-                  </el-button>
-                </div>
-              </div>
-
-              <!-- Entry Content -->
               <p
-                class="text-xs leading-relaxed m-0 whitespace-pre-wrap rounded-xl p-3 border"
+                class="text-xs m-0 leading-relaxed whitespace-pre-wrap"
+                style="color: var(--tavern-text-secondary)"
+              >
+                {{ selectedDetail.description || '暂无世界观简介，可点击「编辑信息」补充背景说明。' }}
+              </p>
+
+              <div v-if="selectedDetail.tags.length > 0" class="flex flex-wrap gap-1.5">
+                <span
+                  v-for="tag in selectedDetail.tags"
+                  :key="tag"
+                  class="px-2 py-0.5 rounded-md text-[11px]"
+                  style="background: var(--tavern-accent-soft); color: var(--tavern-accent-bright)"
+                >
+                  # {{ tag }}
+                </span>
+              </div>
+            </div>
+
+            <!-- Entries Empty State -->
+            <div
+              v-if="selectedDetail.entries.length === 0"
+              class="rounded-xl p-10 border text-center space-y-3"
+              style="
+                background: var(--tavern-surface);
+                border-color: var(--tavern-border-subtle);
+              "
+            >
+              <div class="text-sm font-semibold" style="color: var(--tavern-text-primary)">
+                这本世界书还没有设定词条
+              </div>
+              <p class="text-xs m-0" style="color: var(--tavern-text-secondary)">
+                添加「常驻生效」词条锚定核心世界观，或添加「关键词动态触发」词条在特定话题出现时按需注入细节。
+              </p>
+              <el-button type="primary" size="small" :icon="Plus" @click="openCreateEntry">
+                添加第一条词条
+              </el-button>
+            </div>
+
+            <div
+              v-else-if="filteredEntries.length === 0"
+              class="rounded-xl p-8 border text-center text-sm"
+              style="
+                background: var(--tavern-surface);
+                border-color: var(--tavern-border-subtle);
+                color: var(--tavern-text-secondary);
+              "
+            >
+              没有符合当前筛选条件的设定词条。
+            </div>
+
+            <!-- Entries List (sorted by priority DESC, id ASC) -->
+            <template v-else>
+              <article
+                v-for="entry in filteredEntries"
+                :key="entry.id"
+                class="rounded-xl p-4 border space-y-3 transition-opacity"
+                :class="entry.enabled ? 'opacity-100' : 'opacity-65'"
                 style="
                   background: var(--tavern-surface);
                   border-color: var(--tavern-border-subtle);
-                  color: var(--tavern-text-secondary);
                 "
               >
-                {{ entry.content }}
-              </p>
-            </article>
+                <div class="flex flex-wrap items-start justify-between gap-3">
+                  <div class="min-w-0 flex-1 space-y-1.5">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <h4 class="text-sm font-bold m-0" style="color: var(--tavern-text-primary)">
+                        {{ entry.title }}
+                      </h4>
+
+                      <span
+                        v-if="entry.triggerMode === 'CONSTANT'"
+                        class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold tavern-badge-gold"
+                      >
+                        <el-icon :size="11"><Star /></el-icon>
+                        常驻生效
+                      </span>
+                      <span
+                        v-else
+                        class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold tavern-badge-keyword"
+                      >
+                        <el-icon :size="11"><Key /></el-icon>
+                        关键词触发
+                      </span>
+
+                      <span
+                        class="px-2 py-0.5 rounded-full text-[11px] font-mono"
+                        style="
+                          background: rgba(255, 255, 255, 0.05);
+                          color: var(--tavern-text-secondary);
+                          border: 1px solid var(--tavern-border-subtle);
+                        "
+                      >
+                        优先级 {{ entry.priority }}
+                      </span>
+                    </div>
+
+                    <!-- Trigger Keywords -->
+                    <div
+                      v-if="entry.triggerMode === 'KEYWORD' && entry.keywords.length > 0"
+                      class="flex flex-wrap items-center gap-1.5 pt-0.5"
+                    >
+                      <span class="text-[11px]" style="color: var(--tavern-text-muted)">触发词：</span>
+                      <span
+                        v-for="kw in entry.keywords"
+                        :key="kw"
+                        class="px-2 py-0.5 rounded-md text-[11px]"
+                        style="
+                          background: var(--tavern-accent-soft);
+                          color: var(--tavern-accent-bright);
+                        "
+                      >
+                        {{ kw }}
+                      </span>
+                    </div>
+                  </div>
+
+                  <!-- Right Controls: Enabled Switch + Edit + Delete -->
+                  <div class="flex items-center gap-2 shrink-0">
+                    <el-switch
+                      :model-value="entry.enabled"
+                      :loading="togglingEntryIds.has(entry.id)"
+                      size="small"
+                      inline-prompt
+                      active-text="启"
+                      inactive-text="停"
+                      @change="(val: string | number | boolean) => handleToggleEntryEnabled(entry, val)"
+                    />
+                    <el-button size="small" plain :icon="Edit" @click="openEditEntry(entry)">
+                      编辑
+                    </el-button>
+                    <el-button
+                      size="small"
+                      type="danger"
+                      plain
+                      :icon="Delete"
+                      @click="handleDeleteEntry(entry)"
+                    >
+                      删除
+                    </el-button>
+                  </div>
+                </div>
+
+                <!-- Entry Content -->
+                <p
+                  class="text-xs leading-relaxed m-0 whitespace-pre-wrap rounded-xl p-3 border"
+                  style="
+                    background: var(--tavern-surface-strong);
+                    border-color: var(--tavern-border-subtle);
+                    color: var(--tavern-text-secondary);
+                  "
+                >
+                  {{ entry.content }}
+                </p>
+              </article>
+            </template>
           </div>
         </template>
       </section>

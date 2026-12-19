@@ -77,7 +77,15 @@ function handleLogout() {
 </script>
 
 <template>
-  <div :class="route.meta.fullBleed ? 'h-screen overflow-hidden flex flex-col' : 'min-h-screen flex flex-col'">
+  <div
+    :class="
+      route.meta.fullBleed
+        ? 'h-screen overflow-hidden flex flex-col'
+        : route.meta.fixedViewport
+          ? 'min-h-screen lg:h-screen lg:overflow-hidden flex flex-col'
+          : 'min-h-screen flex flex-col'
+    "
+  >
     <!-- Full-Width Persistent Top Header Bar (Brand stays completely stationary) -->
     <header
       class="sticky top-0 z-40 h-18 w-full shrink-0 px-4 lg:pl-0 lg:pr-6 flex items-center justify-between gap-4 border-b"
@@ -159,7 +167,15 @@ function handleLogout() {
     </header>
 
     <!-- Body Area Below Top Header -->
-    <div :class="route.meta.fullBleed ? 'flex-1 min-h-0 flex relative overflow-hidden' : 'flex-1 flex relative'">
+    <div
+      :class="
+        route.meta.fullBleed
+          ? 'flex-1 min-h-0 flex relative overflow-hidden'
+          : route.meta.fixedViewport
+            ? 'flex-1 flex relative lg:min-h-0 lg:overflow-hidden'
+            : 'flex-1 flex relative'
+      "
+    >
       <!-- Mobile backdrop (below top header) -->
       <div
         v-if="!hideSidebar && mobileNavOpen"
@@ -297,7 +313,9 @@ function handleLogout() {
                 'flex-1 min-w-0 min-h-0 p-3 lg:p-4 w-full mx-auto overflow-hidden flex flex-col',
                 hideSidebar ? 'max-w-none' : sidebarHidden ? 'max-w-[1920px]' : 'max-w-[1680px]'
               ]
-            : 'flex-1 min-w-0 p-5 lg:p-8 max-w-7xl w-full mx-auto'
+            : route.meta.fixedViewport
+              ? 'flex-1 min-w-0 p-4 lg:px-7 lg:py-5 max-w-7xl w-full mx-auto flex flex-col lg:min-h-0 lg:overflow-hidden'
+              : 'flex-1 min-w-0 p-5 lg:p-8 max-w-7xl w-full mx-auto'
         "
       >
         <router-view />

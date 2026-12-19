@@ -35,7 +35,8 @@ const routes: RouteRecordRaw[] = [
         component: WorldbooksView,
         meta: {
           title: '世界书管理',
-          subtitle: '模块化维护常驻世界总纲与关键词动态触发词条，按优先级注入剧情上下文'
+          subtitle: '模块化维护常驻世界总纲与关键词动态触发词条，按优先级注入剧情上下文',
+          fixedViewport: true
         }
       },
       {
