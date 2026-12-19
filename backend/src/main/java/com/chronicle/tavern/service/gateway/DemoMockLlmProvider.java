@@ -1,5 +1,6 @@
 package com.chronicle.tavern.service.gateway;
 
+import com.chronicle.tavern.config.TavernProperties;
 import com.chronicle.tavern.dto.WorkshopPolishContext;
 import com.chronicle.tavern.entity.ModelConfig;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -22,26 +23,68 @@ public class DemoMockLlmProvider {
     private static final String RPG_END_MARKER = "<!--RPG_STATE_END-->";
 
     private final ObjectMapper objectMapper;
+    private final TavernProperties properties;
 
-    public DemoMockLlmProvider(ObjectMapper objectMapper) {
+    public DemoMockLlmProvider(ObjectMapper objectMapper, TavernProperties properties) {
         this.objectMapper = objectMapper;
+        this.properties = properties;
     }
 
     public void streamChat(ModelConfig config, LlmChatRequest request, Consumer<LlmStreamEvent> eventConsumer) {
+        streamChat(config, request, eventConsumer, LlmStreamCancellation.none());
+    }
+
+    public void streamChat(
+            ModelConfig config,
+            LlmChatRequest request,
+            Consumer<LlmStreamEvent> eventConsumer,
+            LlmStreamCancellation cancellation
+    ) {
+        LlmStreamCancellation effectiveCancel = cancellation != null ? cancellation : LlmStreamCancellation.none();
+        if (effectiveCancel.isCancelled()) {
+            return;
+        }
+
         String characterName = normalizeCharacterName(request != null ? request.characterName() : null);
         String lastUserMessage = extractLastUserMessage(request);
         String snippet = abbreviate(sanitizeMarkers(lastUserMessage), 36);
 
         List<String> chunks = List.of(
-                "酒馆壁炉里的松木轻轻噼啪作响，",
-                characterName + "抬起眼眸望向你，杯沿琥珀色的微光映在眉梢。",
+                "*酒馆壁炉里的松木轻轻噼啪作响，*",
+                characterName + "抬起眼眸望向你，杯沿琥珀色的微光映在眉梢。\n\n",
                 "「你刚才提到的『" + snippet + "』，",
-                "倒让我想起了旧日手记里的一段往事。」",
-                "话音落下时，木桌上的黄铜风铃微不可察地晃了一下。"
+                "倒让我想起了旧日手记里的一段往事。」\n\n",
+                "*话音落下时，木桌上的黄铜风铃微不可察地晃了一下。*"
         );
 
+        long delayMs = properties != null && properties.getLlm() != null
+                ? Math.max(0L, properties.getLlm().getMockChunkDelayMs())
+                : 0L;
+
+        Thread workerThread = Thread.currentThread();
+        effectiveCancel.registerHook(workerThread::interrupt);
+
         for (String chunk : chunks) {
+            if (effectiveCancel.isCancelled()) {
+                return;
+            }
             eventConsumer.accept(LlmStreamEvent.chunk(chunk));
+            if (delayMs > 0L) {
+                try {
+                    Thread.sleep(delayMs);
+                } catch (InterruptedException ex) {
+                    if (effectiveCancel.isCancelled()) {
+                        Thread.interrupted();
+                        return;
+                    }
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
+        }
+
+        if (effectiveCancel.isCancelled()) {
+            return;
         }
 
         Map<String, Object> rpgDelta = buildDeterministicRpgDelta(request, lastUserMessage);

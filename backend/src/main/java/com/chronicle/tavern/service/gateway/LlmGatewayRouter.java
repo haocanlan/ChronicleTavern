@@ -21,12 +21,18 @@ public class LlmGatewayRouter implements LlmGateway {
     }
 
     @Override
-    public void streamChat(ModelConfig config, LlmChatRequest request, Consumer<LlmStreamEvent> eventConsumer) {
+    public void streamChat(
+            ModelConfig config,
+            LlmChatRequest request,
+            Consumer<LlmStreamEvent> eventConsumer,
+            LlmStreamCancellation cancellation
+    ) {
+        LlmStreamCancellation effectiveCancel = cancellation != null ? cancellation : LlmStreamCancellation.none();
         if (config != null && Boolean.TRUE.equals(config.getIsBuiltinMock())) {
-            demoMockLlmProvider.streamChat(config, request, eventConsumer);
+            demoMockLlmProvider.streamChat(config, request, eventConsumer, effectiveCancel);
             return;
         }
-        openAiCompatibleLlmProvider.streamChat(config, request, eventConsumer);
+        openAiCompatibleLlmProvider.streamChat(config, request, eventConsumer, effectiveCancel);
     }
 
     @Override

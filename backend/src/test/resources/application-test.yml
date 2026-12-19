@@ -21,5 +21,10 @@ tavern:
     master-key: TestAesGcmMasterKeyForChronicleTavernIntegrationTests2026!
   llm:
     connect-timeout-ms: 1500
-    read-timeout-ms: 3000
+    read-timeout-ms: 5000
     probe-timeout-ms: 1500
+    mock-chunk-delay-ms: 0
+  chat:
+    context-token-budget: 4096
+    reserved-output-tokens: 512
+    keyword-scan-depth: 6

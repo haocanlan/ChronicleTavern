@@ -18,12 +18,15 @@ import { useAuthStore } from '@/stores/auth'
 import { useThemeStore } from '@/stores/theme'
 import { resolveMediaUrl } from '@/api/http'
 
+const SIDEBAR_HIDDEN_KEY = 'ct_sidebar_hidden'
+
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
 const themeStore = useThemeStore()
 
 const mobileNavOpen = ref(false)
+const sidebarHidden = ref(localStorage.getItem(SIDEBAR_HIDDEN_KEY) === 'true')
 
 const navItems = [
   { path: '/characters', label: '我的角色库', desc: '角色卡与立绘', icon: UserFilled },
@@ -35,6 +38,14 @@ const navItems = [
 
 const currentTitle = computed(() => (route.meta.title as string) || 'ChronicleTavern')
 const currentSubtitle = computed(() => (route.meta.subtitle as string) || '')
+
+function toggleSidebar() {
+  sidebarHidden.value = !sidebarHidden.value
+  localStorage.setItem(SIDEBAR_HIDDEN_KEY, String(sidebarHidden.value))
+  if (sidebarHidden.value) {
+    mobileNavOpen.value = false
+  }
+}
 
 function navigateTo(path: string) {
   mobileNavOpen.value = false
@@ -53,7 +64,7 @@ function handleLogout() {
 </script>
 
 <template>
-  <div class="min-h-screen flex">
+  <div :class="route.meta.fullBleed ? 'h-screen overflow-hidden flex' : 'min-h-screen flex'">
     <!-- Mobile backdrop -->
     <div
       v-if="mobileNavOpen"
@@ -63,22 +74,28 @@ function handleLogout() {
 
     <!-- Left Glassmorphic Tavern Navigation Rail -->
     <aside
-      class="fixed lg:sticky top-0 left-0 z-40 h-screen w-68 shrink-0 flex flex-col border-r transition-transform duration-200 lg:translate-x-0"
-      :class="mobileNavOpen ? 'translate-x-0' : '-translate-x-full'"
+      class="fixed top-0 left-0 z-40 h-screen w-68 shrink-0 flex flex-col border-r transition-transform duration-200"
+      :class="[
+        sidebarHidden ? '' : 'lg:sticky lg:translate-x-0',
+        mobileNavOpen ? 'translate-x-0' : '-translate-x-full'
+      ]"
       style="background: var(--tavern-sidebar); backdrop-filter: blur(22px); border-color: var(--tavern-border)"
+      data-testid="global-nav-sidebar"
     >
-      <!-- Brand Header -->
+      <!-- Brand Header (click to hide sidebar) -->
       <div
         class="h-18 px-5 flex items-center justify-between border-b"
         style="border-color: var(--tavern-border-subtle)"
       >
         <button
           type="button"
-          class="flex items-center gap-3 text-left bg-transparent border-0 p-0 cursor-pointer"
-          @click="navigateTo('/characters')"
+          class="flex items-center gap-3 text-left bg-transparent border-0 p-0 cursor-pointer group"
+          title="点击收起侧边栏"
+          data-testid="sidebar-brand-toggle"
+          @click="toggleSidebar"
         >
           <div
-            class="w-10 h-10 rounded-xl flex items-center justify-center tavern-amber-glow shrink-0"
+            class="w-10 h-10 rounded-xl flex items-center justify-center tavern-amber-glow shrink-0 transition-transform duration-150 group-hover:scale-105"
             style="background: linear-gradient(135deg, #d99b38 0%, #8f4f1d 100%); color: #1a120a"
           >
             <svg viewBox="0 0 24 24" class="w-5 h-5" fill="currentColor" aria-hidden="true">
@@ -181,14 +198,58 @@ function handleLogout() {
     </aside>
 
     <!-- Main Workspace Column -->
-    <div class="flex-1 min-w-0 flex flex-col">
-      <!-- Top Header Bar -->
+    <div
+      :class="
+        route.meta.fullBleed
+          ? 'flex-1 min-w-0 h-full flex flex-col overflow-hidden'
+          : 'flex-1 min-w-0 flex flex-col'
+      "
+    >
+      <!-- Persistent Top Header Bar -->
       <header
-        class="sticky top-0 z-20 h-18 px-5 lg:px-8 flex items-center justify-between gap-4 border-b"
+        class="sticky top-0 z-20 h-18 shrink-0 px-5 lg:px-8 flex items-center justify-between gap-4 border-b"
         style="background: var(--tavern-sidebar); backdrop-filter: blur(18px); border-color: var(--tavern-border-subtle)"
+        data-testid="global-top-header"
       >
-        <div class="flex items-center gap-3 min-w-0">
+        <div class="flex items-center gap-3.5 min-w-0">
+          <!-- Brand Icon & Name stay visible in top-left when sidebar is hidden -->
+          <template v-if="sidebarHidden">
+            <button
+              type="button"
+              class="flex items-center gap-3 text-left bg-transparent border-0 p-0 cursor-pointer shrink-0 group"
+              title="点击展开侧边栏"
+              data-testid="header-brand-toggle"
+              @click="toggleSidebar"
+            >
+              <div
+                class="w-10 h-10 rounded-xl flex items-center justify-center tavern-amber-glow shrink-0 transition-transform duration-150 group-hover:scale-105"
+                style="background: linear-gradient(135deg, #d99b38 0%, #8f4f1d 100%); color: #1a120a"
+              >
+                <svg viewBox="0 0 24 24" class="w-5 h-5" fill="currentColor" aria-hidden="true">
+                  <path
+                    d="M12 2L14.5 7H17a1 1 0 0 1 1 1v2h-1.2l-.6 8.2A2.8 2.8 0 0 1 13.4 21h-2.8a2.8 2.8 0 0 1-2.8-2.8L7.2 10H6V8a1 1 0 0 1 1-1h2.5L12 2zm0 7a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"
+                  />
+                </svg>
+              </div>
+              <div class="hidden sm:block">
+                <div class="text-base font-bold tracking-wide leading-tight" style="color: var(--tavern-text-primary)">
+                  编年史酒馆
+                </div>
+                <div class="text-[11px] tracking-widest uppercase leading-tight mt-0.5" style="color: var(--tavern-accent-bright)">
+                  ChronicleTavern
+                </div>
+              </div>
+            </button>
+
+            <div
+              class="h-7 w-px shrink-0"
+              style="background: var(--tavern-border-subtle)"
+              aria-hidden="true"
+            />
+          </template>
+
           <button
+            v-else
             type="button"
             class="lg:hidden p-2 rounded-lg border cursor-pointer bg-transparent"
             style="border-color: var(--tavern-border); color: var(--tavern-text-primary)"
@@ -197,6 +258,7 @@ function handleLogout() {
           >
             <el-icon :size="18"><Expand /></el-icon>
           </button>
+
           <div class="min-w-0">
             <h1 class="text-lg font-bold m-0 truncate" style="color: var(--tavern-text-primary)">
               {{ currentTitle }}
@@ -232,7 +294,16 @@ function handleLogout() {
       </header>
 
       <!-- Page Content -->
-      <main class="flex-1 p-5 lg:p-8 max-w-7xl w-full mx-auto">
+      <main
+        :class="
+          route.meta.fullBleed
+            ? [
+                'flex-1 min-h-0 p-3 lg:p-4 w-full mx-auto overflow-hidden flex flex-col',
+                sidebarHidden ? 'max-w-[1920px]' : 'max-w-[1680px]'
+              ]
+            : 'flex-1 p-5 lg:p-8 max-w-7xl w-full mx-auto'
+        "
+      >
         <router-view />
       </main>
     </div>

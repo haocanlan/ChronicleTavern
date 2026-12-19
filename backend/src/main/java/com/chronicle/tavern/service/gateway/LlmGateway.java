@@ -7,7 +7,16 @@ import java.util.function.Consumer;
 
 public interface LlmGateway {
 
-    void streamChat(ModelConfig config, LlmChatRequest request, Consumer<LlmStreamEvent> eventConsumer);
+    default void streamChat(ModelConfig config, LlmChatRequest request, Consumer<LlmStreamEvent> eventConsumer) {
+        streamChat(config, request, eventConsumer, LlmStreamCancellation.none());
+    }
+
+    void streamChat(
+            ModelConfig config,
+            LlmChatRequest request,
+            Consumer<LlmStreamEvent> eventConsumer,
+            LlmStreamCancellation cancellation
+    );
 
     JsonNode generateWorkshopDraft(ModelConfig config, LlmWorkshopRequest request);
 

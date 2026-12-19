@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
+  ChatDotRound,
   Delete,
   Download,
   Edit,
@@ -23,6 +25,7 @@ import {
 import { resolveMediaUrl } from '@/api/http'
 import type { CharacterCardResponse } from '@/types/character'
 
+const router = useRouter()
 const cards = ref<CharacterCardResponse[]>([])
 const loading = ref(false)
 const keyword = ref('')
@@ -191,6 +194,10 @@ async function handleDelete(card: CharacterCardResponse) {
       ElMessage.error(err instanceof Error ? err.message : '删除角色卡失败')
     }
   }
+}
+
+function startChatWithCard(card: CharacterCardResponse) {
+  router.push({ path: '/chat', query: { characterId: String(card.id) } })
 }
 
 function getRpgModeBadge(card: CharacterCardResponse): { label: string; active: boolean } {
@@ -483,7 +490,15 @@ onBeforeUnmount(() => {
           class="pt-3.5 border-t flex flex-wrap items-center justify-between gap-2"
           style="border-color: var(--tavern-border-subtle)"
         >
-          <div class="flex items-center gap-1.5">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <el-button
+              size="small"
+              type="primary"
+              :icon="ChatDotRound"
+              @click="startChatWithCard(card)"
+            >
+              开始对话
+            </el-button>
             <el-button size="small" type="primary" plain :icon="Edit" @click="openEditDialog(card)">
               编辑
             </el-button>

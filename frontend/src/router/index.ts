@@ -6,7 +6,7 @@ import SettingsView from '@/views/SettingsView.vue'
 import CharactersView from '@/views/CharactersView.vue'
 import WorldbooksView from '@/views/WorldbooksView.vue'
 import WorkshopView from '@/views/WorkshopView.vue'
-import SectionPlaceholderView from '@/views/SectionPlaceholderView.vue'
+import ChatWorkbenchView from '@/views/ChatWorkbenchView.vue'
 
 const routes: RouteRecordRaw[] = [
   {
@@ -59,17 +59,11 @@ const routes: RouteRecordRaw[] = [
       {
         path: 'chat',
         name: 'chat',
-        component: SectionPlaceholderView,
+        component: ChatWorkbenchView,
         meta: {
           title: '对话工作台',
-          subtitle: '三栏沉浸式流式对话工作台、RPG 实时数值面板与 Vue Flow 平行宇宙剧情树',
-          badge: '即将于对话与剧情树里程碑开放',
-          icon: 'ChatDotRound',
-          highlights: [
-            '单次 SSE 流式输出实时驱动 RPG 数值、状态标签与物品栏变动',
-            '满足条件自动解锁里程碑并向后续剧情动态注入隐藏人设',
-            '可视化平行宇宙剧情图支持点击任意历史节点时空跳转与分叉'
-          ]
+          subtitle: '三栏沉浸式流式对话、模型/人设热切换、动态世界书词条与上下文滑动窗口编排',
+          fullBleed: true
         }
       }
     ]

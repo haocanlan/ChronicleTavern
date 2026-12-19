@@ -13,6 +13,7 @@ public class TavernProperties {
     private Cors cors = new Cors();
     private Crypto crypto = new Crypto();
     private Llm llm = new Llm();
+    private Chat chat = new Chat();
 
     public Jwt getJwt() {
         return jwt;
@@ -52,6 +53,14 @@ public class TavernProperties {
 
     public void setLlm(Llm llm) {
         this.llm = llm;
+    }
+
+    public Chat getChat() {
+        return chat;
+    }
+
+    public void setChat(Chat chat) {
+        this.chat = chat;
     }
 
     public static class Jwt {
@@ -124,6 +133,7 @@ public class TavernProperties {
         private long connectTimeoutMs = 5000;
         private long readTimeoutMs = 30000;
         private long probeTimeoutMs = 8000;
+        private long mockChunkDelayMs = 20;
 
         public long getConnectTimeoutMs() {
             return connectTimeoutMs;
@@ -147,6 +157,44 @@ public class TavernProperties {
 
         public void setProbeTimeoutMs(long probeTimeoutMs) {
             this.probeTimeoutMs = probeTimeoutMs;
+        }
+
+        public long getMockChunkDelayMs() {
+            return mockChunkDelayMs;
+        }
+
+        public void setMockChunkDelayMs(long mockChunkDelayMs) {
+            this.mockChunkDelayMs = mockChunkDelayMs;
+        }
+    }
+
+    public static class Chat {
+        private int contextTokenBudget = 4096;
+        private int reservedOutputTokens = 512;
+        private int keywordScanDepth = 6;
+
+        public int getContextTokenBudget() {
+            return contextTokenBudget;
+        }
+
+        public void setContextTokenBudget(int contextTokenBudget) {
+            this.contextTokenBudget = contextTokenBudget;
+        }
+
+        public int getReservedOutputTokens() {
+            return reservedOutputTokens;
+        }
+
+        public void setReservedOutputTokens(int reservedOutputTokens) {
+            this.reservedOutputTokens = reservedOutputTokens;
+        }
+
+        public int getKeywordScanDepth() {
+            return keywordScanDepth;
+        }
+
+        public void setKeywordScanDepth(int keywordScanDepth) {
+            this.keywordScanDepth = keywordScanDepth;
         }
     }
 }

@@ -34,6 +34,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
 
 @Component
@@ -133,6 +136,20 @@ public class OpenAiCompatibleLlmProvider {
     }
 
     public void streamChat(ModelConfig config, LlmChatRequest request, Consumer<LlmStreamEvent> eventConsumer) {
+        streamChat(config, request, eventConsumer, LlmStreamCancellation.none());
+    }
+
+    public void streamChat(
+            ModelConfig config,
+            LlmChatRequest request,
+            Consumer<LlmStreamEvent> eventConsumer,
+            LlmStreamCancellation cancellation
+    ) {
+        LlmStreamCancellation effectiveCancel = cancellation != null ? cancellation : LlmStreamCancellation.none();
+        if (effectiveCancel.isCancelled()) {
+            return;
+        }
+
         String baseUrl = normalizeAndValidateBaseUrl(config.getBaseUrl());
         String apiKey = cryptoService.decrypt(config.getApiKeyCipher());
         SamplingParams params = parseSamplingParams(config.getSamplingParamsJson());
@@ -160,19 +177,33 @@ public class OpenAiCompatibleLlmProvider {
                 .POST(HttpRequest.BodyPublishers.ofString(requestJson, StandardCharsets.UTF_8))
                 .build();
 
+        CompletableFuture<HttpResponse<InputStream>> responseFuture =
+                httpClient.sendAsync(httpRequest, HttpResponse.BodyHandlers.ofInputStream());
+        effectiveCancel.registerHook(() -> responseFuture.cancel(true));
+
         try {
-            HttpResponse<InputStream> response = httpClient.send(httpRequest, HttpResponse.BodyHandlers.ofInputStream());
+            HttpResponse<InputStream> response = responseFuture.get();
+            if (effectiveCancel.isCancelled()) {
+                closeQuietly(response.body());
+                return;
+            }
             if (response.statusCode() >= 400) {
                 String errorSnippet = readErrorSnippet(response.body());
                 throw new IllegalStateException("上游模型接口返回错误（HTTP " + response.statusCode() + "）"
                         + (errorSnippet.isEmpty() ? "" : "：" + errorSnippet));
             }
 
+            InputStream responseStream = response.body();
+            effectiveCancel.registerHook(() -> closeQuietly(responseStream));
+
             SseRpgStreamState streamState = new SseRpgStreamState(objectMapper, eventConsumer);
-            try (BufferedReader reader = new BufferedReader(new InputStreamReader(response.body(), StandardCharsets.UTF_8))) {
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(responseStream, StandardCharsets.UTF_8))) {
                 String line;
                 boolean sawDone = false;
-                while ((line = reader.readLine()) != null) {
+                while (!effectiveCancel.isCancelled() && (line = reader.readLine()) != null) {
+                    if (effectiveCancel.isCancelled()) {
+                        break;
+                    }
                     if (line.isBlank() || line.startsWith(":")) {
                         continue;
                     }
@@ -192,17 +223,51 @@ public class OpenAiCompatibleLlmProvider {
                         streamState.acceptDelta(deltaContent);
                     }
                 }
+                if (effectiveCancel.isCancelled()) {
+                    return;
+                }
                 streamState.finish();
                 if (!sawDone) {
                     log.debug("OpenAI SSE stream ended without explicit [DONE] sentinel");
                 }
             }
-            eventConsumer.accept(LlmStreamEvent.done());
+            if (!effectiveCancel.isCancelled()) {
+                eventConsumer.accept(LlmStreamEvent.done());
+            }
+        } catch (CancellationException ex) {
+            if (effectiveCancel.isCancelled()) {
+                return;
+            }
+            throw new IllegalStateException("模型流式请求被取消", ex);
         } catch (InterruptedException ex) {
+            if (effectiveCancel.isCancelled()) {
+                Thread.interrupted();
+                return;
+            }
             Thread.currentThread().interrupt();
             throw new IllegalStateException("模型流式请求被中断", ex);
+        } catch (ExecutionException ex) {
+            if (effectiveCancel.isCancelled()) {
+                return;
+            }
+            Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+            throw new IllegalStateException("调用上游模型流式接口失败：" + cause.getMessage(), cause);
         } catch (IOException ex) {
+            if (effectiveCancel.isCancelled()) {
+                return;
+            }
             throw new IllegalStateException("调用上游模型流式接口失败：" + ex.getMessage(), ex);
+        }
+    }
+
+    private static void closeQuietly(InputStream stream) {
+        if (stream == null) {
+            return;
+        }
+        try {
+            stream.close();
+        } catch (IOException ignored) {
+            // Best-effort abort close
         }
     }
 
