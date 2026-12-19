@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox, ElNotification } from 'element-plus'
 import { Operation, Reading } from '@element-plus/icons-vue'
 import ChatLeftSidebar from '@/components/chat/ChatLeftSidebar.vue'
 import ChatMessageStream from '@/components/chat/ChatMessageStream.vue'
 import ChatRightSidebar from '@/components/chat/ChatRightSidebar.vue'
 import NewSessionDialog from '@/components/chat/NewSessionDialog.vue'
+import RpgStateAdjustDialog from '@/components/chat/RpgStateAdjustDialog.vue'
 import {
   createChatSessionApi,
   deleteChatSessionApi,
@@ -16,6 +17,7 @@ import {
   streamChatMessageApi,
   toggleSessionWorldbookEntryApi,
   updateChatSessionApi,
+  updateSessionRpgStateApi,
   updateSessionWorldbooksApi
 } from '@/api/chat'
 import { listCharactersApi } from '@/api/character'
@@ -29,7 +31,10 @@ import type {
   ChatSessionDetail,
   ChatSessionSummary,
   CreateChatSessionPayload,
-  MatchedWorldbookEntryInfo
+  MatchedWorldbookEntryInfo,
+  RpgStateDelta,
+  RpgUnlockedMilestone,
+  UpdateRpgStatePayload
 } from '@/types/chat'
 import type { ModelConfigResponse } from '@/types/model'
 import type { WorldbookResponse } from '@/types/worldbook'
@@ -65,11 +70,16 @@ const activeStreamId = ref<string | null>(null)
 let abortController: AbortController | null = null
 let stopFallbackTimer: ReturnType<typeof setTimeout> | null = null
 
-// Last-turn context orchestration telemetry
+// Last-turn context orchestration & RPG state telemetry
 const lastMatchedEntries = ref<MatchedWorldbookEntryInfo[]>([])
 const lastTrimmedHistoryCount = ref(0)
 const lastEstimatedTokens = ref<number | null>(null)
 const lastEffectiveBudget = ref<number | null>(null)
+const lastRpgDelta = ref<RpgStateDelta | null>(null)
+const highlightedItems = ref<string[]>([])
+const rpgAdjustVisible = ref(false)
+const savingRpgAdjust = ref(false)
+let highlightItemsTimer: ReturnType<typeof setTimeout> | null = null
 
 const activeSessionId = computed(() => activeDetail.value?.session.id ?? null)
 
@@ -85,6 +95,53 @@ function resetTelemetry() {
   lastTrimmedHistoryCount.value = 0
   lastEstimatedTokens.value = null
   lastEffectiveBudget.value = null
+  lastRpgDelta.value = null
+  highlightedItems.value = []
+  if (highlightItemsTimer) {
+    clearTimeout(highlightItemsTimer)
+    highlightItemsTimer = null
+  }
+}
+
+function syncLastRpgDeltaFromDetail(detail: ChatSessionDetail | null) {
+  if (!detail || !detail.messages?.length) {
+    lastRpgDelta.value = null
+    return
+  }
+  for (let i = detail.messages.length - 1; i >= 0; i--) {
+    const delta = detail.messages[i].rpgStateDelta
+    if (delta) {
+      lastRpgDelta.value = delta
+      return
+    }
+  }
+  lastRpgDelta.value = null
+}
+
+function flashAddedItems(addedItems: string[] | undefined) {
+  if (!addedItems || addedItems.length === 0) return
+  if (highlightItemsTimer) {
+    clearTimeout(highlightItemsTimer)
+  }
+  highlightedItems.value = [...addedItems]
+  highlightItemsTimer = setTimeout(() => {
+    highlightedItems.value = []
+    highlightItemsTimer = null
+  }, 3200)
+}
+
+function notifyUnlockedMilestones(milestones: RpgUnlockedMilestone[] | undefined) {
+  if (!milestones || milestones.length === 0) return
+  for (const ms of milestones) {
+    const modeHint = ms.triggerMode === 'ONCE' ? '永久解锁' : '动态触发'
+    ElNotification({
+      title: `🏆 里程碑解锁：${ms.milestoneTitle}`,
+      message: `【${modeHint}】${ms.name} — 隐藏人设已激活，将在后续对话中自动生效。`,
+      type: 'success',
+      duration: 6500,
+      position: 'top-right'
+    })
+  }
 }
 
 function clearStreamRefs() {
@@ -169,6 +226,7 @@ async function selectSession(sessionId: number) {
   resetTelemetry()
   try {
     activeDetail.value = await getChatSessionApi(sessionId)
+    syncLastRpgDeltaFromDetail(activeDetail.value)
     mobilePanel.value = 'chat'
   } catch (err) {
     ElMessage.error(err instanceof Error ? err.message : '加载会话详情失败')
@@ -192,6 +250,7 @@ async function handleCreateSession(payload: CreateChatSessionPayload) {
     const created = await createChatSessionApi(payload)
     activeDetail.value = created
     resetTelemetry()
+    syncLastRpgDeltaFromDetail(created)
     newSessionVisible.value = false
     mobilePanel.value = 'chat'
     ElMessage.success(`已开启「${created.session.title}」`)
@@ -380,11 +439,28 @@ async function handleSendMessage(content: string) {
         onToken: (delta) => {
           streamingContent.value += delta
         },
+        onState: (evt) => {
+          if (activeDetail.value && activeDetail.value.session.id === evt.sessionId) {
+            activeDetail.value.activeRpgState = evt.snapshot
+          }
+          lastRpgDelta.value = evt.delta
+          flashAddedItems(evt.delta?.addedItems)
+          notifyUnlockedMilestones(evt.newlyUnlockedMilestones)
+        },
         onDone: (evt) => {
           doneHandled = true
           upsertMessageNode(evt.userNode)
           if (evt.assistantNode) {
             upsertMessageNode(evt.assistantNode)
+          }
+          if (activeDetail.value && activeDetail.value.session.id === evt.sessionId) {
+            const nextState = evt.activeRpgState ?? evt.assistantNode?.rpgStateSnapshot
+            if (nextState) {
+              activeDetail.value.activeRpgState = nextState
+            }
+          }
+          if (evt.rpgStateDelta) {
+            lastRpgDelta.value = evt.rpgStateDelta
           }
           lastMatchedEntries.value = evt.matchedWorldbookEntries || lastMatchedEntries.value
           lastTrimmedHistoryCount.value = evt.trimmedHistoryCount ?? lastTrimmedHistoryCount.value
@@ -463,6 +539,30 @@ async function handleStopGeneration() {
   }
 }
 
+function openRpgAdjustDialog() {
+  if (!activeDetail.value || streaming.value) return
+  rpgAdjustVisible.value = true
+}
+
+async function handleSubmitRpgAdjust(payload: UpdateRpgStatePayload) {
+  if (!activeDetail.value) return
+  savingRpgAdjust.value = true
+  try {
+    const res = await updateSessionRpgStateApi(activeDetail.value.session.id, payload)
+    activeDetail.value.activeRpgState = res.activeRpgState
+    upsertMessageNode(res.node)
+    lastRpgDelta.value = res.delta
+    flashAddedItems(res.delta?.addedItems)
+    notifyUnlockedMilestones(res.newlyUnlockedMilestones)
+    rpgAdjustVisible.value = false
+    ElMessage.success('当前节点 RPG 状态快照已更新')
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : '保存 RPG 状态纠偏失败')
+  } finally {
+    savingRpgAdjust.value = false
+  }
+}
+
 watch(
   () => route.query.characterId,
   (val) => {
@@ -480,6 +580,10 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  if (highlightItemsTimer) {
+    clearTimeout(highlightItemsTimer)
+    highlightItemsTimer = null
+  }
   if (streaming.value && activeDetail.value) {
     stopChatStreamApi(activeDetail.value.session.id, activeStreamId.value).catch(() => {})
     abortController?.abort()
@@ -585,6 +689,10 @@ onBeforeUnmount(() => {
           :last-trimmed-history-count="lastTrimmedHistoryCount"
           :last-estimated-tokens="lastEstimatedTokens"
           :last-effective-budget="lastEffectiveBudget"
+          :last-rpg-delta="lastRpgDelta"
+          :highlighted-items="highlightedItems"
+          :streaming="streaming"
+          @open-rpg-adjust="openRpgAdjustDialog"
         />
       </div>
     </div>
@@ -598,6 +706,16 @@ onBeforeUnmount(() => {
       :initial-character-id="initialCharacterId"
       :submitting="creatingSession"
       @submit="handleCreateSession"
+    />
+
+    <!-- Manual RPG State Adjustment Modal -->
+    <RpgStateAdjustDialog
+      v-model:visible="rpgAdjustVisible"
+      :character="activeDetail?.character ?? null"
+      :rpg-schema="activeDetail?.character?.rpgSchema ?? null"
+      :snapshot="activeDetail?.activeRpgState ?? null"
+      :submitting="savingRpgAdjust"
+      @submit="handleSubmitRpgAdjust"
     />
   </div>
 </template>

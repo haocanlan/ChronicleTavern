@@ -49,13 +49,17 @@ public class DemoMockLlmProvider {
         String lastUserMessage = extractLastUserMessage(request);
         String snippet = abbreviate(sanitizeMarkers(lastUserMessage), 36);
 
-        List<String> chunks = List.of(
+        boolean hasUnlockedHiddenPersona = hasHiddenPersonaInSystemPrompt(request);
+        List<String> chunks = new ArrayList<>(List.of(
                 "*酒馆壁炉里的松木轻轻噼啪作响，*",
                 characterName + "抬起眼眸望向你，杯沿琥珀色的微光映在眉梢。\n\n",
                 "「你刚才提到的『" + snippet + "』，",
-                "倒让我想起了旧日手记里的一段往事。」\n\n",
-                "*话音落下时，木桌上的黄铜风铃微不可察地晃了一下。*"
-        );
+                "倒让我想起了旧日手记里的一段往事。」\n\n"
+        ));
+        if (hasUnlockedHiddenPersona) {
+            chunks.add("「既然我们已经走到这一步，我也愿意向你敞开那段尘封的心事。」\n\n");
+        }
+        chunks.add("*话音落下时，木桌上的黄铜风铃微不可察地晃了一下。*");
 
         long delayMs = properties != null && properties.getLlm() != null
                 ? Math.max(0L, properties.getLlm().getMockChunkDelayMs())
@@ -650,13 +654,44 @@ public class DemoMockLlmProvider {
         }
 
         Map<String, Integer> statChanges = new LinkedHashMap<>();
-        statChanges.put(firstStatKey, 5);
+        int deltaVal = 5;
+        String emotion = "happy";
+        String reason = "投契的交谈拉近了彼此距离，情绪与数值随之升温";
+        List<String> addTags = new ArrayList<>(List.of("心意微动"));
+        List<String> removeTags = new ArrayList<>();
+        List<String> addItems = new ArrayList<>();
+        List<String> removeItems = new ArrayList<>();
 
-        String emotion = (lastUserMessage.contains("礼物") || lastUserMessage.contains("约定")) ? "shy" : "happy";
-        List<String> addTags = List.of("心意微动");
-        List<String> removeTags = List.of();
-        List<String> addItems = List.of();
-        List<String> removeItems = List.of();
+        if (lastUserMessage.contains("礼物") || lastUserMessage.contains("约定")) {
+            emotion = "shy";
+            reason = "真诚的心意与约定让角色心防悄然松动";
+        } else if (lastUserMessage.contains("生气") || lastUserMessage.contains("冒犯") || lastUserMessage.contains("冷漠")) {
+            emotion = "angry";
+            deltaVal = -5;
+            addTags = new ArrayList<>(List.of("略有戒心"));
+            reason = "言语间的锋芒令酒馆气氛略显紧绷";
+        } else if (lastUserMessage.contains("难过") || lastUserMessage.contains("告别") || lastUserMessage.contains("遗憾")) {
+            emotion = "sad";
+            reason = "话语中的怅惘牵动了角色心底的旧日回忆";
+        } else if (lastUserMessage.contains("惊讶") || lastUserMessage.contains("真相") || lastUserMessage.contains("秘密")) {
+            emotion = "surprised";
+            reason = "意料之外的线索让角色神情微怔";
+        }
+
+        if (lastUserMessage.contains("定情信物")) {
+            addItems.add("定情信物");
+        }
+        if (lastUserMessage.contains("古老钥匙")) {
+            addItems.add("古老钥匙");
+        }
+        if (lastUserMessage.contains("星纹信物")) {
+            addItems.add("星纹信物");
+        }
+        if (lastUserMessage.contains("信赖")) {
+            addTags.add("信赖");
+        }
+
+        statChanges.put(firstStatKey, deltaVal);
 
         List<Map<String, Object>> triggeredMilestones = evaluateMilestones(
                 rpgSchema,
@@ -675,6 +710,7 @@ public class DemoMockLlmProvider {
         delta.put("addItems", addItems);
         delta.put("removeItems", removeItems);
         delta.put("emotion", emotion);
+        delta.put("reason", reason);
         delta.put("triggeredMilestones", triggeredMilestones);
         return delta;
     }
@@ -829,8 +865,25 @@ public class DemoMockLlmProvider {
                 : "你好";
     }
 
+    private boolean hasHiddenPersonaInSystemPrompt(LlmChatRequest request) {
+        if (request == null || request.messages() == null) {
+            return false;
+        }
+        for (LlmChatMessage msg : request.messages()) {
+            if (msg != null && "system".equalsIgnoreCase(msg.role()) && msg.content() != null
+                    && msg.content().contains("已解锁/生效的隐藏人设")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private String sanitizeMarkers(String text) {
-        return text.replace(RPG_START_MARKER, "").replace(RPG_END_MARKER, "").trim();
+        return text.replace(RPG_START_MARKER, "")
+                .replace(RPG_END_MARKER, "")
+                .replace(RpgStateStreamInterceptor.PRIMARY_START_TAG, "")
+                .replace(RpgStateStreamInterceptor.PRIMARY_END_TAG, "")
+                .trim();
     }
 
     private String abbreviate(String text, int maxLen) {

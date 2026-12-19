@@ -11,8 +11,6 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -49,6 +47,7 @@ public class ChatService {
     private final WorldbookEntryMapper worldbookEntryMapper;
     private final SysUserMapper sysUserMapper;
     private final ContextOrchestratorService contextOrchestratorService;
+    private final RpgStateEngineService rpgStateEngineService;
     private final ChatStreamRegistry chatStreamRegistry;
     private final TavernProperties properties;
     private final ObjectMapper objectMapper;
@@ -65,6 +64,7 @@ public class ChatService {
             WorldbookEntryMapper worldbookEntryMapper,
             SysUserMapper sysUserMapper,
             ContextOrchestratorService contextOrchestratorService,
+            RpgStateEngineService rpgStateEngineService,
             ChatStreamRegistry chatStreamRegistry,
             TavernProperties properties,
             ObjectMapper objectMapper
@@ -80,6 +80,7 @@ public class ChatService {
         this.worldbookEntryMapper = worldbookEntryMapper;
         this.sysUserMapper = sysUserMapper;
         this.contextOrchestratorService = contextOrchestratorService;
+        this.rpgStateEngineService = rpgStateEngineService;
         this.chatStreamRegistry = chatStreamRegistry;
         this.properties = properties;
         this.objectMapper = objectMapper;
@@ -90,7 +91,10 @@ public class ChatService {
             CharacterCard character,
             ModelConfig modelConfig,
             ChatMessageNodeResponse userNode,
+            RpgSchemaConfig rpgSchema,
+            RpgStateSnapshot inheritedSnapshot,
             String inheritedRpgStateSnapshotJson,
+            List<RpgUnlockedMilestone> activeMilestones,
             ContextOrchestratorService.AssembledPrompt assembledPrompt
     ) {
     }
@@ -180,7 +184,7 @@ public class ChatService {
                 ? character.getFirstMessage().trim()
                 : "*暖琥珀色的灯火在木桌间轻轻摇曳，" + character.getName() + "抬眸望向推门而入的你。*\n「欢迎来到编年史酒馆，今晚想开启怎样的故事？」";
         String openingContent = contextOrchestratorService.replacePlaceholders(rawGreeting, character.getName(), activeUserName);
-        String initialRpgSnapshotJson = buildInitialRpgStateSnapshotJson(character.getRpgSchemaJson());
+        String initialRpgSnapshotJson = rpgStateEngineService.buildInitialSnapshotJson(character.getRpgSchemaJson());
 
         ChatMessageNode rootNode = new ChatMessageNode();
         rootNode.setSessionId(session.getId());
@@ -359,9 +363,12 @@ public class ChatService {
         List<ChatMessageNode> linearHistory = buildLinearHistory(allNodes, session.getCurrentNodeId());
         ChatMessageNode parentNode = linearHistory.isEmpty() ? null : linearHistory.get(linearHistory.size() - 1);
         Long parentNodeId = parentNode != null ? parentNode.getId() : null;
-        String inheritedRpgSnapshot = parentNode != null && parentNode.getRpgStateSnapshotJson() != null
-                ? parentNode.getRpgStateSnapshotJson()
-                : buildInitialRpgStateSnapshotJson(character.getRpgSchemaJson());
+        RpgSchemaConfig rpgSchema = rpgStateEngineService.parseEnabledSchema(character.getRpgSchemaJson());
+        RpgStateSnapshot inheritedSnapshot = rpgSchema != null
+                ? rpgStateEngineService.parseOrInitSnapshot(parentNode != null ? parentNode.getRpgStateSnapshotJson() : null, rpgSchema)
+                : null;
+        String inheritedRpgSnapshot = inheritedSnapshot != null ? rpgStateEngineService.toJson(inheritedSnapshot) : null;
+        List<RpgUnlockedMilestone> activeMilestones = rpgStateEngineService.resolveActiveMilestones(rpgSchema, inheritedSnapshot);
 
         int userSiblingOrder = countChildren(sessionId, parentNodeId);
         ChatMessageNode userNode = new ChatMessageNode();
@@ -406,7 +413,10 @@ public class ChatService {
                 mountedWorldbooks,
                 historyWithUser,
                 effectivePromptBudget,
-                keywordScanDepth
+                keywordScanDepth,
+                rpgSchema,
+                inheritedSnapshot,
+                activeMilestones
         );
 
         return new PreparedChatTurn(
@@ -414,7 +424,10 @@ public class ChatService {
                 character,
                 modelConfig,
                 toMessageNodeResponse(persistedUserNode),
+                rpgSchema,
+                inheritedSnapshot,
                 inheritedRpgSnapshot,
+                activeMilestones,
                 assembled
         );
     }
@@ -427,7 +440,8 @@ public class ChatService {
             String content,
             String status,
             String modelName,
-            String rpgStateSnapshotJson
+            String rpgStateSnapshotJson,
+            String rpgStateDeltaJson
     ) {
         int siblingOrder = countChildren(sessionId, parentUserNodeId);
         ChatMessageNode assistantNode = new ChatMessageNode();
@@ -439,7 +453,7 @@ public class ChatService {
         assistantNode.setSummary(abbreviate(content, 80));
         assistantNode.setModelName(modelName);
         assistantNode.setRpgStateSnapshotJson(rpgStateSnapshotJson);
-        assistantNode.setRpgStateDeltaJson(null);
+        assistantNode.setRpgStateDeltaJson(rpgStateDeltaJson);
         assistantNode.setSiblingOrder(siblingOrder);
         chatMessageNodeMapper.insert(assistantNode);
 
@@ -451,6 +465,87 @@ public class ChatService {
                 .set(ChatSession::getUpdatedAt, LocalDateTime.now()));
 
         return toMessageNodeResponse(saved);
+    }
+
+    @Transactional
+    public UpdateRpgStateResponse updateNodeRpgState(
+            Long sessionId,
+            Long currentUserId,
+            UpdateRpgStateRequest request
+    ) {
+        ChatSession session = requireOwnedSession(sessionId, currentUserId, "无权修改他人的会话 RPG 状态");
+        if (chatStreamRegistry.getActive(sessionId) != null) {
+            throw new BusinessException(HttpStatus.CONFLICT, "当前会话正在生成回复，请等待完成后再手动微调状态");
+        }
+
+        CharacterCard character = characterCardMapper.selectById(session.getCharacterCardId());
+        if (character == null || !character.getUserId().equals(currentUserId)) {
+            throw BusinessException.notFound("该会话关联的角色卡不存在或已被删除");
+        }
+
+        RpgSchemaConfig rpgSchema = rpgStateEngineService.parseEnabledSchema(character.getRpgSchemaJson());
+        if (rpgSchema == null || !rpgSchema.isEnabled()) {
+            throw BusinessException.badRequest("该角色未启用 RPG 状态引擎，无法手动微调状态");
+        }
+
+        Long targetNodeId = (request != null && request.getNodeId() != null)
+                ? request.getNodeId()
+                : session.getCurrentNodeId();
+        if (targetNodeId == null) {
+            throw BusinessException.badRequest("当前会话暂无可修改的消息节点");
+        }
+
+        ChatMessageNode targetNode = chatMessageNodeMapper.selectById(targetNodeId);
+        if (targetNode == null || !sessionId.equals(targetNode.getSessionId())) {
+            throw BusinessException.notFound("目标消息节点不存在或不属于当前会话");
+        }
+
+        RpgStateSnapshot currentSnapshot = rpgStateEngineService.parseOrInitSnapshot(
+                targetNode.getRpgStateSnapshotJson(),
+                rpgSchema
+        );
+        RpgStateEngineService.StateTransitionResult result = rpgStateEngineService.applyManualOverride(
+                rpgSchema,
+                currentSnapshot,
+                request != null ? request : new UpdateRpgStateRequest()
+        );
+
+        String updatedSnapshotJson = rpgStateEngineService.toJson(result.snapshot());
+        String updatedDeltaJson = rpgStateEngineService.toJson(result.delta());
+
+        chatMessageNodeMapper.update(null, new LambdaUpdateWrapper<ChatMessageNode>()
+                .eq(ChatMessageNode::getId, targetNode.getId())
+                .eq(ChatMessageNode::getSessionId, sessionId)
+                .set(ChatMessageNode::getRpgStateSnapshotJson, updatedSnapshotJson)
+                .set(ChatMessageNode::getRpgStateDeltaJson, updatedDeltaJson));
+
+        chatSessionMapper.update(null, new LambdaUpdateWrapper<ChatSession>()
+                .eq(ChatSession::getId, sessionId)
+                .eq(ChatSession::getUserId, currentUserId)
+                .set(ChatSession::getUpdatedAt, LocalDateTime.now()));
+
+        ChatMessageNode updatedNode = chatMessageNodeMapper.selectById(targetNode.getId());
+        RpgStateSnapshot activeSnapshot = result.snapshot();
+        if (session.getCurrentNodeId() != null && !session.getCurrentNodeId().equals(targetNode.getId())) {
+            ChatMessageNode currentNode = chatMessageNodeMapper.selectById(session.getCurrentNodeId());
+            if (currentNode != null) {
+                activeSnapshot = rpgStateEngineService.parseOrInitSnapshot(
+                        currentNode.getRpgStateSnapshotJson(),
+                        rpgSchema
+                );
+            }
+        }
+
+        return new UpdateRpgStateResponse(
+                sessionId,
+                targetNode.getId(),
+                result.snapshot(),
+                result.delta(),
+                result.delta().getNewlyUnlockedMilestones(),
+                result.activeMilestones(),
+                toMessageNodeResponse(updatedNode),
+                activeSnapshot
+        );
     }
 
     public StopChatStreamResponse stopActiveStream(Long sessionId, Long currentUserId, String streamId) {
@@ -502,9 +597,19 @@ public class ChatService {
                 .toList();
 
         ChatMessageNode tailNode = linearHistory.isEmpty() ? null : linearHistory.get(linearHistory.size() - 1);
-        JsonNode activeRpgState = tailNode != null ? parseJsonOrNull(tailNode.getRpgStateSnapshotJson()) : null;
-        if (activeRpgState == null && characterEntity != null) {
-            activeRpgState = parseJsonOrNull(buildInitialRpgStateSnapshotJson(characterEntity.getRpgSchemaJson()));
+        JsonNode activeRpgState = null;
+        if (characterEntity != null) {
+            RpgSchemaConfig enabledSchema = rpgStateEngineService.parseEnabledSchema(characterEntity.getRpgSchemaJson());
+            if (enabledSchema != null) {
+                RpgStateSnapshot normalized = rpgStateEngineService.parseOrInitSnapshot(
+                        tailNode != null ? tailNode.getRpgStateSnapshotJson() : null,
+                        enabledSchema
+                );
+                activeRpgState = rpgStateEngineService.toJsonNode(normalized);
+            }
+        }
+        if (activeRpgState == null && tailNode != null) {
+            activeRpgState = parseJsonOrNull(tailNode.getRpgStateSnapshotJson());
         }
 
         ChatSessionSummaryResponse summary = toSummaryResponse(
@@ -867,54 +972,6 @@ public class ChatService {
             return user.getNickname().trim();
         }
         return user.getUsername() != null && !user.getUsername().isBlank() ? user.getUsername().trim() : "旅人";
-    }
-
-    private String buildInitialRpgStateSnapshotJson(String rpgSchemaJson) {
-        if (rpgSchemaJson == null || rpgSchemaJson.isBlank()) {
-            return null;
-        }
-        try {
-            RpgSchemaConfig schema = objectMapper.readValue(rpgSchemaJson, RpgSchemaConfig.class);
-            if (schema == null || !schema.isEnabled()) {
-                return null;
-            }
-            ObjectNode root = objectMapper.createObjectNode();
-            root.put("enabled", true);
-            root.put("mode", schema.getMode() != null ? schema.getMode() : "CUSTOM");
-            root.put("emotion", "neutral");
-
-            ObjectNode statsNode = root.putObject("stats");
-            if (schema.getStats() != null) {
-                for (RpgStatDefinition stat : schema.getStats()) {
-                    if (stat != null && stat.getKey() != null && !stat.getKey().isBlank()) {
-                        statsNode.put(stat.getKey().trim(), stat.getInitialValue());
-                    }
-                }
-            }
-
-            ArrayNode tagsNode = root.putArray("statusTags");
-            if (schema.getStatusTags() != null) {
-                for (String tag : schema.getStatusTags()) {
-                    if (tag != null && !tag.isBlank()) {
-                        tagsNode.add(tag.trim());
-                    }
-                }
-            }
-
-            ArrayNode itemsNode = root.putArray("items");
-            if (schema.getInitialItems() != null) {
-                for (String item : schema.getInitialItems()) {
-                    if (item != null && !item.isBlank()) {
-                        itemsNode.add(item.trim());
-                    }
-                }
-            }
-
-            root.putArray("unlockedRuleIds");
-            return objectMapper.writeValueAsString(root);
-        } catch (JsonProcessingException ex) {
-            return null;
-        }
     }
 
     private SessionWorldbookBindings parseBindings(String json) {

@@ -6,10 +6,13 @@ import type {
   ChatSessionSummary,
   ChatStreamDoneEvent,
   ChatStreamStartEvent,
+  ChatStreamStateEvent,
   CreateChatSessionPayload,
   SendChatMessagePayload,
   StopChatStreamResponse,
   UpdateChatSessionPayload,
+  UpdateRpgStatePayload,
+  UpdateRpgStateResponse,
   UpdateSessionWorldbooksPayload
 } from '@/types/chat'
 
@@ -70,9 +73,22 @@ export function stopChatStreamApi(
   )
 }
 
+export function updateSessionRpgStateApi(
+  sessionId: number,
+  payload: UpdateRpgStatePayload
+): Promise<UpdateRpgStateResponse> {
+  return unwrap(
+    http.patch<ApiResponse<UpdateRpgStateResponse>>(
+      `/chat/sessions/${sessionId}/rpg-state`,
+      payload
+    )
+  )
+}
+
 export interface StreamChatMessageCallbacks {
   onStart?: (payload: ChatStreamStartEvent) => void
   onToken?: (content: string) => void
+  onState?: (payload: ChatStreamStateEvent) => void
   onDone?: (payload: ChatStreamDoneEvent) => void
   onError?: (message: string, assistantNode?: ChatMessageNode | null) => void
 }
@@ -168,6 +184,14 @@ export async function streamChatMessageApi(
         callbacks.onToken?.(parsed.content)
       } else {
         callbacks.onToken?.(joined)
+      }
+      return
+    }
+
+    if (eventName === 'state') {
+      const parsed = tryParseJson<ChatStreamStateEvent>(joined)
+      if (parsed) {
+        callbacks.onState?.(parsed)
       }
       return
     }

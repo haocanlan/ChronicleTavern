@@ -270,6 +270,145 @@ class ChatStreamInterruptIntegrationTest {
         assertThat(persistedAssistant.path("content").asText()).startsWith("冷雨打湿了窗棂，桌角蜡烛晃了晃。");
     }
 
+    @Test
+    void interruptedRpgTurnPreservesParentRpgSnapshotAndNeverLeaksPartialTag() throws Exception {
+        CountDownLatch upstreamAborted = new CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicInteger turnCounter = new java.util.concurrent.atomic.AtomicInteger(0);
+
+        upstreamStubServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        upstreamStubServer.setExecutor(Executors.newCachedThreadPool());
+        upstreamStubServer.createContext("/v1/chat/completions", exchange -> {
+            int turn = turnCounter.incrementAndGet();
+            exchange.getResponseHeaders().add("Content-Type", "text/event-stream; charset=UTF-8");
+            exchange.sendResponseHeaders(200, 0);
+            try (OutputStream out = exchange.getResponseBody()) {
+                if (turn == 1) {
+                    writeSseDelta(out, "她微笑着递上一杯热茶。");
+                    writeSseDelta(out, "<rpg_state>{\"stats\":{\"affection\":15},\"emotion\":\"happy\",\"addItems\":[\"热茶\"],\"reason\":\"初次寒暄\"}</rpg_state>");
+                    out.write("data: [DONE]\n\n".getBytes(StandardCharsets.UTF_8));
+                    out.flush();
+                } else {
+                    writeSseDelta(out, "炉火微明，她正要说出秘密。");
+                    // Also send a partial <rpg_ prefix before stalling so interrupt discards it cleanly
+                    writeSseDelta(out, "<rpg_st");
+                    for (int i = 0; i < 40; i++) {
+                        Thread.sleep(100);
+                        out.write(": heartbeat\n\n".getBytes(StandardCharsets.UTF_8));
+                        out.flush();
+                    }
+                }
+            } catch (IOException | InterruptedException ex) {
+                if (turn >= 2) {
+                    upstreamAborted.countDown();
+                }
+            } finally {
+                exchange.close();
+            }
+        });
+        upstreamStubServer.start();
+        int upstreamPort = upstreamStubServer.getAddress().getPort();
+
+        String token = registerUser("rpg_interrupt_user", "pass1234", "RPG中断测试员");
+        Long modelId = createModel(token, "http://127.0.0.1:" + upstreamPort + "/v1", "sk-rpg-int-key", "gpt-rpg-slow");
+        Long charId = createRpgCharacter(token, "露西亚", "守夜酒保", "夜安，欢迎来访。");
+        Long sessionId = createSession(token, charId, modelId);
+
+        // Turn 1: complete normally, moving affection 20 -> 35 and adding item "热茶"
+        HttpRequest turn1Req = HttpRequest.newBuilder()
+                .uri(URI.create(baseUrl() + "/api/chat/sessions/" + sessionId + "/messages/stream"))
+                .timeout(Duration.ofSeconds(10))
+                .header("Authorization", "Bearer " + token)
+                .header("Content-Type", "application/json")
+                .header("Accept", "text/event-stream")
+                .POST(HttpRequest.BodyPublishers.ofString(
+                        objectMapper.writeValueAsString(Map.of("content", "今晚有点冷")),
+                        StandardCharsets.UTF_8
+                ))
+                .build();
+        HttpResponse<String> turn1Res = httpClient.send(turn1Req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        assertThat(turn1Res.statusCode()).isEqualTo(200);
+        assertThat(turn1Res.body()).contains("event:state");
+
+        // Turn 2: interrupt mid-stream
+        HttpRequest turn2Req = HttpRequest.newBuilder()
+                .uri(URI.create(baseUrl() + "/api/chat/sessions/" + sessionId + "/messages/stream"))
+                .timeout(Duration.ofSeconds(15))
+                .header("Authorization", "Bearer " + token)
+                .header("Content-Type", "application/json")
+                .header("Accept", "text/event-stream")
+                .POST(HttpRequest.BodyPublishers.ofString(
+                        objectMapper.writeValueAsString(Map.of("content", "告诉我那个秘密")),
+                        StandardCharsets.UTF_8
+                ))
+                .build();
+        HttpResponse<InputStream> turn2Res = httpClient.send(turn2Req, HttpResponse.BodyHandlers.ofInputStream());
+        assertThat(turn2Res.statusCode()).isEqualTo(200);
+
+        StringBuilder receivedProse = new StringBuilder();
+        String streamId = null;
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(turn2Res.body(), StandardCharsets.UTF_8))) {
+            String line;
+            String currentEvent = "message";
+            boolean stopCalled = false;
+            while ((line = reader.readLine()) != null) {
+                if (line.startsWith("event:")) {
+                    currentEvent = line.substring("event:".length()).trim();
+                } else if (line.startsWith("data:")) {
+                    JsonNode json = objectMapper.readTree(line.substring("data:".length()).trim());
+                    if ("start".equals(currentEvent)) {
+                        streamId = json.path("streamId").asText();
+                    } else if ("token".equals(currentEvent)) {
+                        receivedProse.append(json.path("content").asText());
+                        if (!stopCalled && receivedProse.toString().contains("她正要说出秘密。")) {
+                            stopCalled = true;
+                            postJson(
+                                    "/api/chat/sessions/" + sessionId + "/stop",
+                                    token,
+                                    Map.of("streamId", streamId != null ? streamId : "")
+                            );
+                        }
+                    } else if ("done".equals(currentEvent)) {
+                        assertThat(json.path("status").asText()).isEqualTo("INTERRUPTED");
+                        break;
+                    }
+                }
+            }
+        }
+
+        assertThat(upstreamAborted.await(2, TimeUnit.SECONDS)).isTrue();
+        assertThat(receivedProse.toString()).isEqualTo("炉火微明，她正要说出秘密。");
+        assertThat(receivedProse.toString()).doesNotContain("<rpg");
+
+        JsonNode detail = getJson("/api/chat/sessions/" + sessionId, token).path("data");
+        assertThat(detail.path("activeRpgState").path("stats").path("affection").asInt()).isEqualTo(35);
+        assertThat(detail.path("activeRpgState").path("emotion").asText()).isEqualTo("happy");
+        assertThat(detail.path("activeRpgState").path("items").toString()).contains("热茶");
+
+        JsonNode messages = detail.path("messages");
+        JsonNode interruptedNode = messages.get(messages.size() - 1);
+        assertThat(interruptedNode.path("status").asText()).isEqualTo("INTERRUPTED");
+        assertThat(interruptedNode.path("content").asText()).isEqualTo("炉火微明，她正要说出秘密。");
+        assertThat(interruptedNode.path("rpgStateSnapshot").path("stats").path("affection").asInt()).isEqualTo(35);
+        assertThat(interruptedNode.path("rpgStateDelta").isNull()).isTrue();
+    }
+
+    private Long createRpgCharacter(String token, String name, String desc, String firstMsg) throws Exception {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("name", name);
+        body.put("description", desc);
+        body.put("firstMessage", firstMsg);
+        body.put("rpgSchema", Map.of(
+                "enabled", true,
+                "mode", "ROMANCE",
+                "stats", List.of(Map.of("key", "affection", "label", "好感度", "initialValue", 20, "minValue", 0, "maxValue", 100)),
+                "statusTags", List.of("初识旅人"),
+                "initialItems", List.of("酒馆钥匙"),
+                "triggerRules", List.of()
+        ));
+        JsonNode res = postJson("/api/characters", token, body);
+        return res.path("data").path("id").asLong();
+    }
+
     private void writeSseDelta(OutputStream out, String content) throws IOException {
         Map<String, Object> chunk = Map.of(
                 "id", "chatcmpl-slow",

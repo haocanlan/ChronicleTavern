@@ -8,7 +8,6 @@ import com.chronicle.tavern.dto.WorkshopPolishContext;
 import com.chronicle.tavern.entity.ModelConfig;
 import com.chronicle.tavern.service.CryptoService;
 import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
@@ -44,9 +43,10 @@ public class OpenAiCompatibleLlmProvider {
 
     private static final Logger log = LoggerFactory.getLogger(OpenAiCompatibleLlmProvider.class);
 
-    public static final String RPG_START_MARKER = "<!--RPG_STATE_START-->";
-    public static final String RPG_END_MARKER = "<!--RPG_STATE_END-->";
-    private static final TypeReference<Map<String, Object>> MAP_TYPE_REF = new TypeReference<>() {};
+    public static final String RPG_START_MARKER = RpgStateStreamInterceptor.LEGACY_START_TAG;
+    public static final String RPG_END_MARKER = RpgStateStreamInterceptor.LEGACY_END_TAG;
+    public static final String RPG_XML_START_TAG = RpgStateStreamInterceptor.PRIMARY_START_TAG;
+    public static final String RPG_XML_END_TAG = RpgStateStreamInterceptor.PRIMARY_END_TAG;
 
     private final CryptoService cryptoService;
     private final TavernProperties properties;
@@ -196,7 +196,7 @@ public class OpenAiCompatibleLlmProvider {
             InputStream responseStream = response.body();
             effectiveCancel.registerHook(() -> closeQuietly(responseStream));
 
-            SseRpgStreamState streamState = new SseRpgStreamState(objectMapper, eventConsumer);
+            RpgStateStreamInterceptor streamState = new RpgStateStreamInterceptor(objectMapper, eventConsumer);
             try (BufferedReader reader = new BufferedReader(new InputStreamReader(responseStream, StandardCharsets.UTF_8))) {
                 String line;
                 boolean sawDone = false;
@@ -631,131 +631,5 @@ public class OpenAiCompatibleLlmProvider {
         }
         String singleLine = s.replaceAll("\\s+", " ").trim();
         return singleLine.length() <= maxLen ? singleLine : singleLine.substring(0, maxLen) + "...";
-    }
-
-    /**
-     * Stateful prefix-holdback parser for splitting prose chunks and trailing RPG state blocks
-     * cleanly even when markers are fragmented across SSE delta boundaries.
-     */
-    static final class SseRpgStreamState {
-
-        private final ObjectMapper objectMapper;
-        private final Consumer<LlmStreamEvent> eventConsumer;
-        private final StringBuilder proseBuffer = new StringBuilder();
-        private final StringBuilder rpgBuffer = new StringBuilder();
-        private boolean inRpgBlock = false;
-
-        SseRpgStreamState(ObjectMapper objectMapper, Consumer<LlmStreamEvent> eventConsumer) {
-            this.objectMapper = objectMapper;
-            this.eventConsumer = eventConsumer;
-        }
-
-        void acceptDelta(String delta) {
-            if (delta == null || delta.isEmpty()) {
-                return;
-            }
-            if (inRpgBlock) {
-                rpgBuffer.append(delta);
-                drainRpgBuffer();
-            } else {
-                proseBuffer.append(delta);
-                drainProseBuffer();
-            }
-        }
-
-        void finish() {
-            if (!inRpgBlock) {
-                if (!proseBuffer.isEmpty()) {
-                    eventConsumer.accept(LlmStreamEvent.chunk(proseBuffer.toString()));
-                    proseBuffer.setLength(0);
-                }
-            } else {
-                // Gracefully handle unclosed RPG block without crashing
-                String leftover = rpgBuffer.toString().trim();
-                rpgBuffer.setLength(0);
-                inRpgBlock = false;
-                if (!leftover.isEmpty()) {
-                    try {
-                        Map<String, Object> parsed = objectMapper.readValue(stripMarkdownFences(leftover), MAP_TYPE_REF);
-                        String rawBlock = RPG_START_MARKER + "\n" + leftover + "\n" + RPG_END_MARKER;
-                        eventConsumer.accept(LlmStreamEvent.rpgState(parsed, rawBlock));
-                    } catch (JsonProcessingException ex) {
-                        log.warn("Unclosed or malformed RPG state block at EOF: {}", truncate(leftover, 120));
-                    }
-                }
-            }
-        }
-
-        private void drainProseBuffer() {
-            while (!inRpgBlock && !proseBuffer.isEmpty()) {
-                int startIdx = proseBuffer.indexOf(RPG_START_MARKER);
-                if (startIdx >= 0) {
-                    if (startIdx > 0) {
-                        eventConsumer.accept(LlmStreamEvent.chunk(proseBuffer.substring(0, startIdx)));
-                    }
-                    String afterMarker = proseBuffer.substring(startIdx + RPG_START_MARKER.length());
-                    proseBuffer.setLength(0);
-                    inRpgBlock = true;
-                    rpgBuffer.append(afterMarker);
-                    drainRpgBuffer();
-                    return;
-                }
-
-                int holdback = longestMarkerPrefixSuffix(proseBuffer, RPG_START_MARKER);
-                int safeLen = proseBuffer.length() - holdback;
-                if (safeLen > 0) {
-                    eventConsumer.accept(LlmStreamEvent.chunk(proseBuffer.substring(0, safeLen)));
-                    proseBuffer.delete(0, safeLen);
-                }
-                return;
-            }
-        }
-
-        private void drainRpgBuffer() {
-            while (inRpgBlock) {
-                int endIdx = rpgBuffer.indexOf(RPG_END_MARKER);
-                if (endIdx < 0) {
-                    return;
-                }
-                String jsonInside = rpgBuffer.substring(0, endIdx).trim();
-                String afterEnd = rpgBuffer.substring(endIdx + RPG_END_MARKER.length());
-                rpgBuffer.setLength(0);
-                inRpgBlock = false;
-
-                if (!jsonInside.isEmpty()) {
-                    try {
-                        String cleaned = stripMarkdownFences(jsonInside);
-                        Map<String, Object> parsed = objectMapper.readValue(cleaned, MAP_TYPE_REF);
-                        String rawBlock = RPG_START_MARKER + "\n" + cleaned + "\n" + RPG_END_MARKER;
-                        eventConsumer.accept(LlmStreamEvent.rpgState(parsed, rawBlock));
-                    } catch (JsonProcessingException ex) {
-                        log.warn("Malformed RPG state JSON inside marker block: {}", truncate(jsonInside, 120));
-                    }
-                }
-
-                if (!afterEnd.isEmpty()) {
-                    proseBuffer.append(afterEnd);
-                    drainProseBuffer();
-                }
-            }
-        }
-
-        private static int longestMarkerPrefixSuffix(StringBuilder buffer, String marker) {
-            int maxPossible = Math.min(buffer.length(), marker.length() - 1);
-            for (int k = maxPossible; k >= 1; k--) {
-                boolean match = true;
-                int offset = buffer.length() - k;
-                for (int i = 0; i < k; i++) {
-                    if (buffer.charAt(offset + i) != marker.charAt(i)) {
-                        match = false;
-                        break;
-                    }
-                }
-                if (match) {
-                    return k;
-                }
-            }
-            return 0;
-        }
     }
 }

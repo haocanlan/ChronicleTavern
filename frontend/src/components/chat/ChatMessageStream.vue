@@ -7,6 +7,7 @@ import {
   Plus,
   Promotion,
   Reading,
+  Trophy,
   User,
   VideoPause,
   WarningFilled
@@ -14,10 +15,12 @@ import {
 import MarkdownContent from './MarkdownContent.vue'
 import { resolveMediaUrl } from '@/api/http'
 import { useAuthStore } from '@/stores/auth'
+import { getEmotionMeta, resolveEmotionPortrait } from '@/utils/rpgEmotion'
 import type {
   ChatMessageNode,
   ChatSessionDetail,
-  MatchedWorldbookEntryInfo
+  MatchedWorldbookEntryInfo,
+  RpgStateDelta
 } from '@/types/chat'
 
 const props = defineProps<{
@@ -128,6 +131,33 @@ function formatMessageTime(raw: string | null | undefined): string {
   if (!raw) return ''
   const parts = raw.split(' ')
   return parts.length === 2 ? parts[1].slice(0, 5) : raw
+}
+
+function hasVisibleDeltaContent(delta: RpgStateDelta | null | undefined): boolean {
+  if (!delta) return false
+  if (delta.degraded) return true
+  if (!delta.applied) return false
+  return (
+    (delta.statChanges && delta.statChanges.length > 0) ||
+    (delta.addedTags && delta.addedTags.length > 0) ||
+    (delta.removedTags && delta.removedTags.length > 0) ||
+    (delta.addedItems && delta.addedItems.length > 0) ||
+    (delta.removedItems && delta.removedItems.length > 0) ||
+    (delta.newlyUnlockedMilestones && delta.newlyUnlockedMilestones.length > 0) ||
+    Boolean(delta.emotion && delta.previousEmotion && delta.emotion !== delta.previousEmotion) ||
+    Boolean(delta.reason)
+  )
+}
+
+function resolveMessageAvatar(msg: ChatMessageNode): string | null {
+  if (msg.role === 'USER') return playerAvatar.value
+  const emo = msg.rpgStateSnapshot?.emotion
+  const portrait = resolveEmotionPortrait(props.detail?.character, characterAvatar.value, emo)
+  return portrait.url
+}
+
+function formatStatDeltaValue(val: number): string {
+  return val > 0 ? `+${val}` : `${val}`
 }
 </script>
 
@@ -292,8 +322,8 @@ function formatMessageTime(raw: string | null | undefined): string {
             </template>
             <template v-else>
               <img
-                v-if="characterAvatar"
-                :src="resolveMediaUrl(characterAvatar)"
+                v-if="resolveMessageAvatar(msg)"
+                :src="resolveMediaUrl(resolveMessageAvatar(msg))"
                 :alt="characterName"
                 class="w-full h-full object-cover"
               />
@@ -350,6 +380,118 @@ function formatMessageTime(raw: string | null | undefined): string {
               "
             >
               <MarkdownContent :content="msg.content" />
+            </div>
+
+            <!-- Inline RPG State Delta Badges -->
+            <div
+              v-if="msg.role === 'ASSISTANT' && hasVisibleDeltaContent(msg.rpgStateDelta)"
+              class="mt-1.5 px-1 space-y-1 max-w-full"
+              data-testid="message-rpg-delta-badges"
+            >
+              <div
+                v-if="msg.rpgStateDelta?.degraded"
+                class="inline-flex items-center gap-1.5 text-[11px] px-2.5 py-0.5 rounded-full"
+                style="background: rgba(148, 163, 184, 0.12); color: var(--tavern-text-muted); border: 1px solid var(--tavern-border-subtle)"
+                :title="msg.rpgStateDelta.reason || '本回合沿用上一节点 RPG 状态快照'"
+              >
+                <span>状态沿用上回合</span>
+              </div>
+
+              <template v-else-if="msg.rpgStateDelta?.applied">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span
+                    v-if="msg.rpgStateDelta.source === 'MANUAL'"
+                    class="text-[10px] px-2 py-0.5 rounded-full font-semibold rpg-badge-manual"
+                  >
+                    手动纠偏
+                  </span>
+
+                  <span
+                    v-for="sc in msg.rpgStateDelta.statChanges || []"
+                    :key="sc.key"
+                    class="text-[11px] px-2 py-0.5 rounded-full font-semibold inline-flex items-center gap-1"
+                    :class="sc.actualDelta >= 0 ? 'rpg-badge-pos' : 'rpg-badge-neg'"
+                    :title="
+                      sc.clamped
+                        ? `${sc.label}: ${sc.before} → ${sc.after}（请求 ${formatStatDeltaValue(sc.requestedDelta)}，已按 [${sc.minValue}, ${sc.maxValue}] 裁剪）`
+                        : `${sc.label}: ${sc.before} → ${sc.after}`
+                    "
+                  >
+                    <span>{{ sc.label }} {{ formatStatDeltaValue(sc.actualDelta) }}</span>
+                    <span class="opacity-75 text-[10px]">({{ sc.after }})</span>
+                  </span>
+
+                  <span
+                    v-if="msg.rpgStateDelta.emotion && msg.rpgStateDelta.emotion !== msg.rpgStateDelta.previousEmotion"
+                    class="text-[11px] px-2 py-0.5 rounded-full inline-flex items-center gap-1"
+                    :style="{
+                      background: getEmotionMeta(msg.rpgStateDelta.emotion).bgSoft,
+                      color: getEmotionMeta(msg.rpgStateDelta.emotion).color,
+                      border: `1px solid ${getEmotionMeta(msg.rpgStateDelta.emotion).borderColor}`
+                    }"
+                  >
+                    <span
+                      class="w-1.5 h-1.5 rounded-full"
+                      :style="{ background: getEmotionMeta(msg.rpgStateDelta.emotion).color }"
+                    />
+                    情绪 · {{ getEmotionMeta(msg.rpgStateDelta.emotion).label }}
+                  </span>
+
+                  <span
+                    v-for="item in msg.rpgStateDelta.addedItems || []"
+                    :key="`add-item-${item}`"
+                    class="text-[11px] px-2 py-0.5 rounded-lg font-medium"
+                    style="background: rgba(217, 155, 56, 0.18); color: var(--tavern-accent-bright); border: 1px solid rgba(217, 155, 56, 0.38)"
+                  >
+                    + 道具 {{ item }}
+                  </span>
+
+                  <span
+                    v-for="item in msg.rpgStateDelta.removedItems || []"
+                    :key="`rem-item-${item}`"
+                    class="text-[11px] px-2 py-0.5 rounded-lg line-through opacity-85"
+                    style="background: rgba(244, 63, 94, 0.12); color: #fda4af; border: 1px solid rgba(244, 63, 94, 0.25)"
+                  >
+                    - 道具 {{ item }}
+                  </span>
+
+                  <span
+                    v-for="tag in msg.rpgStateDelta.addedTags || []"
+                    :key="`add-tag-${tag}`"
+                    class="text-[10px] px-2 py-0.5 rounded-full"
+                    style="background: rgba(96, 165, 250, 0.14); color: #93c5fd; border: 1px solid rgba(96, 165, 250, 0.3)"
+                  >
+                    + #{{ tag }}
+                  </span>
+
+                  <span
+                    v-for="tag in msg.rpgStateDelta.removedTags || []"
+                    :key="`rem-tag-${tag}`"
+                    class="text-[10px] px-2 py-0.5 rounded-full line-through opacity-80"
+                    style="background: rgba(148, 163, 184, 0.12); color: var(--tavern-text-muted); border: 1px solid var(--tavern-border-subtle)"
+                  >
+                    - #{{ tag }}
+                  </span>
+
+                  <span
+                    v-for="ms in msg.rpgStateDelta.newlyUnlockedMilestones || []"
+                    :key="`ms-${ms.ruleId}`"
+                    class="text-[11px] px-2.5 py-0.5 rounded-full font-bold inline-flex items-center gap-1 tavern-amber-glow rpg-badge-milestone"
+                    data-testid="inline-milestone-badge"
+                  >
+                    <el-icon :size="11"><Trophy /></el-icon>
+                    解锁里程碑：{{ ms.milestoneTitle }}
+                  </span>
+                </div>
+
+                <div
+                  v-if="msg.rpgStateDelta.reason"
+                  class="text-[11px] italic leading-snug"
+                  style="color: var(--tavern-text-muted)"
+                >
+                  {{ msg.rpgStateDelta.reason }}
+                </div>
+              </template>
             </div>
           </div>
         </div>

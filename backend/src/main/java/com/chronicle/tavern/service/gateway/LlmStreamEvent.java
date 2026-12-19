@@ -19,6 +19,10 @@ public record LlmStreamEvent(
         return new LlmStreamEvent("RPG_STATE", null, rpgDelta, rawBlock);
     }
 
+    public static LlmStreamEvent rpgStateMalformed(String rawBlock) {
+        return new LlmStreamEvent("RPG_STATE_MALFORMED", null, null, rawBlock);
+    }
+
     public static LlmStreamEvent done() {
         return new LlmStreamEvent("DONE", null, null, null);
     }

@@ -1,6 +1,10 @@
 package com.chronicle.tavern.service;
 
 import com.chronicle.tavern.dto.MatchedWorldbookEntryInfo;
+import com.chronicle.tavern.dto.RpgSchemaConfig;
+import com.chronicle.tavern.dto.RpgStatDefinition;
+import com.chronicle.tavern.dto.RpgStateSnapshot;
+import com.chronicle.tavern.dto.RpgUnlockedMilestone;
 import com.chronicle.tavern.dto.SessionWorldbookEntryResponse;
 import com.chronicle.tavern.dto.SessionWorldbookResponse;
 import com.chronicle.tavern.entity.CharacterCard;
@@ -16,6 +20,7 @@ import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -45,6 +50,32 @@ public class ContextOrchestratorService {
             int effectivePromptBudget,
             int keywordScanDepth
     ) {
+        return assemble(
+                character,
+                persona,
+                fallbackUserName,
+                mountedWorldbooks,
+                linearHistory,
+                effectivePromptBudget,
+                keywordScanDepth,
+                null,
+                null,
+                Collections.emptyList()
+        );
+    }
+
+    public AssembledPrompt assemble(
+            CharacterCard character,
+            UserPersona persona,
+            String fallbackUserName,
+            List<SessionWorldbookResponse> mountedWorldbooks,
+            List<ChatMessageNode> linearHistory,
+            int effectivePromptBudget,
+            int keywordScanDepth,
+            RpgSchemaConfig rpgSchema,
+            RpgStateSnapshot rpgSnapshot,
+            List<RpgUnlockedMilestone> activeMilestones
+    ) {
         String charName = character != null && character.getName() != null && !character.getName().isBlank()
                 ? character.getName().trim()
                 : "酒馆角色";
@@ -73,16 +104,27 @@ public class ContextOrchestratorService {
         );
         String worldbookSection = buildWorldbookSection(matchedEntries, charName, userName);
 
+        // Priority 3: Current RPG state snapshot + active trigger rule hidden persona injections
+        // Priority 4: RPG state output protocol instructions (<rpg_state>...</rpg_state>)
+        String rpgStateSection = buildRpgStateSection(rpgSchema, rpgSnapshot, activeMilestones, charName, userName);
+        String rpgProtocolSection = buildRpgProtocolSection(rpgSchema, character);
+
         StringBuilder systemBuilder = new StringBuilder(corePersonaSection);
         if (!worldbookSection.isEmpty()) {
             systemBuilder.append("\n\n").append(worldbookSection);
+        }
+        if (!rpgStateSection.isEmpty()) {
+            systemBuilder.append("\n\n").append(rpgStateSection);
+        }
+        if (!rpgProtocolSection.isEmpty()) {
+            systemBuilder.append("\n\n").append(rpgProtocolSection);
         }
         String systemPrompt = systemBuilder.toString().trim();
 
         int systemTokens = estimateTokens(systemPrompt) + PER_MESSAGE_OVERHEAD_TOKENS;
         int historyBudget = Math.max(0, effectivePromptBudget - systemTokens);
 
-        // Priority 3: Sliding window over history (always keep latest user message)
+        // Priority 5: Sliding window over history (always keep latest user message)
         LinkedList<LlmChatMessage> selectedHistory = new LinkedList<>();
         int usedHistoryTokens = 0;
         int trimmedCount = 0;
@@ -301,6 +343,87 @@ public class ContextOrchestratorService {
             sb.append("\n- [").append(info.entryTitle()).append("]（").append(modeLabel).append("）：")
                     .append(resolvedContent != null ? resolvedContent.trim() : "");
         }
+        return sb.toString();
+    }
+
+    private String buildRpgStateSection(
+            RpgSchemaConfig rpgSchema,
+            RpgStateSnapshot rpgSnapshot,
+            List<RpgUnlockedMilestone> activeMilestones,
+            String charName,
+            String userName
+    ) {
+        if (rpgSchema == null || !rpgSchema.isEnabled() || rpgSnapshot == null) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append("【当前 RPG 状态快照】");
+        sb.append("\n- 当前情绪：").append(rpgSnapshot.getEmotion() != null ? rpgSnapshot.getEmotion() : "neutral");
+
+        if (rpgSchema.getStats() != null && !rpgSchema.getStats().isEmpty()) {
+            sb.append("\n- 核心数值：");
+            Map<String, Integer> stats = rpgSnapshot.getStats();
+            for (RpgStatDefinition def : rpgSchema.getStats()) {
+                if (def == null || def.getKey() == null || def.getKey().isBlank()) {
+                    continue;
+                }
+                String key = def.getKey().trim();
+                int value = stats != null && stats.containsKey(key) && stats.get(key) != null
+                        ? stats.get(key)
+                        : def.getInitialValue();
+                sb.append("\n  * ").append(def.getLabel()).append(" (").append(key).append("): ")
+                        .append(value).append("（范围 ").append(def.getMinValue()).append(" ~ ")
+                        .append(def.getMaxValue()).append("）");
+            }
+        }
+
+        List<String> tags = rpgSnapshot.getStatusTags();
+        sb.append("\n- 状态标签：").append(tags != null && !tags.isEmpty() ? String.join("、", tags) : "无");
+
+        List<String> items = rpgSnapshot.getItems();
+        sb.append("\n- 物品栏：").append(items != null && !items.isEmpty() ? String.join("、", items) : "空");
+
+        if (activeMilestones != null && !activeMilestones.isEmpty()) {
+            sb.append("\n\n【已解锁/生效的隐藏人设与阶段指令（请在本次演绎中自然体现）】");
+            for (RpgUnlockedMilestone milestone : activeMilestones) {
+                if (milestone == null || milestone.hiddenPersonaInjection() == null || milestone.hiddenPersonaInjection().isBlank()) {
+                    continue;
+                }
+                String resolvedInjection = replacePlaceholders(milestone.hiddenPersonaInjection(), charName, userName);
+                sb.append("\n- [").append(milestone.milestoneTitle()).append("] ")
+                        .append(resolvedInjection.trim());
+            }
+        }
+        return sb.toString();
+    }
+
+    private String buildRpgProtocolSection(RpgSchemaConfig rpgSchema, CharacterCard character) {
+        if (rpgSchema == null || !rpgSchema.isEnabled()) {
+            return "";
+        }
+        List<String> statKeys = new ArrayList<>();
+        if (rpgSchema.getStats() != null) {
+            for (RpgStatDefinition def : rpgSchema.getStats()) {
+                if (def != null && def.getKey() != null && !def.getKey().isBlank()) {
+                    statKeys.add(def.getKey().trim());
+                }
+            }
+        }
+        String sampleStat = statKeys.isEmpty() ? "\"affection\":5" : "\"" + statKeys.get(0) + "\":5";
+        String allowedKeysText = statKeys.isEmpty() ? "无" : String.join(", ", statKeys);
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("【RPG 状态协议指令】\n");
+        sb.append("请在完成全部沉浸式剧情正文后，在回复最末尾单独附带一个 <rpg_state>...</rpg_state> JSON 块，用于汇报本回合的数值增减、情绪、状态标签与物品栏变动（该标签会被服务端静默拦截，不会展示在聊天气泡中）。\n");
+        sb.append("输出格式：\n");
+        sb.append("<rpg_state>\n");
+        sb.append("{\"stats\":{").append(sampleStat).append("},\"emotion\":\"happy\",\"addTags\":[],\"removeTags\":[],\"addItems\":[],\"removeItems\":[],\"reason\":\"简要说明本回合变化原因\"}\n");
+        sb.append("</rpg_state>\n");
+        sb.append("约束：\n");
+        sb.append("1. stats 仅填写本回合的整数增减量（正为增、负为减，无变动可省略），仅允许使用以下属性 key：").append(allowedKeysText).append("。\n");
+        sb.append("2. emotion 请选择最贴合本回合结尾的情绪标识（推荐：neutral / happy / shy / angry / sad / surprised）。\n");
+        sb.append("3. addTags / removeTags 用于增删状态标签；addItems / removeItems 用于增删物品栏道具。\n");
+        sb.append("4. <rpg_state> 内部必须是严格合法的 JSON 对象，切勿在标签内附带注释或多余文字。");
         return sb.toString();
     }
 

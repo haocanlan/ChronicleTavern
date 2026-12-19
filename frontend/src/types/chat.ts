@@ -52,6 +52,44 @@ export interface RpgStateSnapshot {
   statusTags?: string[]
   items?: string[]
   unlockedRuleIds?: string[]
+  activeRuleIds?: string[]
+}
+
+export interface RpgStatChange {
+  key: string
+  label: string
+  before: number
+  requestedDelta: number
+  actualDelta: number
+  after: number
+  minValue: number
+  maxValue: number
+  clamped: boolean
+}
+
+export interface RpgUnlockedMilestone {
+  ruleId: string
+  name: string
+  milestoneTitle: string
+  triggerMode: 'ONCE' | 'DYNAMIC' | string
+  hiddenPersonaInjection: string
+}
+
+export interface RpgStateDelta {
+  applied: boolean
+  degraded: boolean
+  degradeReason: string | null
+  source: 'LLM' | 'MANUAL' | 'FALLBACK' | 'INTERRUPTED' | string
+  reason: string | null
+  emotion: string | null
+  previousEmotion: string | null
+  statChanges: RpgStatChange[]
+  addedTags: string[]
+  removedTags: string[]
+  addedItems: string[]
+  removedItems: string[]
+  newlyUnlockedMilestones: RpgUnlockedMilestone[]
+  deactivatedRuleIds: string[]
 }
 
 export interface ChatMessageNode {
@@ -65,7 +103,7 @@ export interface ChatMessageNode {
   summary: string | null
   modelName: string | null
   rpgStateSnapshot: RpgStateSnapshot | null
-  rpgStateDelta: Record<string, unknown> | null
+  rpgStateDelta: RpgStateDelta | null
   siblingOrder: number
   createdAt: string
 }
@@ -145,6 +183,17 @@ export interface ChatStreamStartEvent {
   trimmedHistoryCount: number
   estimatedPromptTokens: number
   effectivePromptBudget: number
+  activeRuleIds?: string[]
+}
+
+export interface ChatStreamStateEvent {
+  streamId: string
+  sessionId: number
+  nodeId: number
+  snapshot: RpgStateSnapshot
+  delta: RpgStateDelta
+  newlyUnlockedMilestones: RpgUnlockedMilestone[]
+  activeMilestones: RpgUnlockedMilestone[]
 }
 
 export interface ChatStreamDoneEvent {
@@ -153,10 +202,34 @@ export interface ChatStreamDoneEvent {
   status: ChatMessageStatus
   userNode: ChatMessageNode
   assistantNode: ChatMessageNode | null
+  activeRpgState?: RpgStateSnapshot | null
+  rpgStateDelta?: RpgStateDelta | null
+  newlyUnlockedMilestones?: RpgUnlockedMilestone[]
+  activeMilestones?: RpgUnlockedMilestone[]
   matchedWorldbookEntries: MatchedWorldbookEntryInfo[]
   trimmedHistoryCount: number
   estimatedPromptTokens: number
   effectivePromptBudget: number
+}
+
+export interface UpdateRpgStatePayload {
+  nodeId?: number | null
+  stats?: Record<string, number>
+  emotion?: string
+  statusTags?: string[]
+  items?: string[]
+  reason?: string
+}
+
+export interface UpdateRpgStateResponse {
+  sessionId: number
+  nodeId: number
+  snapshot: RpgStateSnapshot
+  delta: RpgStateDelta
+  newlyUnlockedMilestones: RpgUnlockedMilestone[]
+  activeMilestones: RpgUnlockedMilestone[]
+  node: ChatMessageNode
+  activeRpgState: RpgStateSnapshot
 }
 
 export interface StopChatStreamResponse {

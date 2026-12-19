@@ -135,7 +135,7 @@ public class GatewayController {
     }
 
     private void sendStreamEvent(SseEmitter emitter, AtomicBoolean closed, LlmStreamEvent event) {
-        if (event == null || closed.get()) {
+        if (event == null || closed.get() || "RPG_STATE_MALFORMED".equalsIgnoreCase(event.type())) {
             return;
         }
         String eventName = event.type() != null ? event.type().toLowerCase(Locale.ROOT) : "chunk";

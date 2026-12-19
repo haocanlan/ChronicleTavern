@@ -6,6 +6,7 @@ import com.chronicle.tavern.dto.*;
 import com.chronicle.tavern.security.CurrentUserContext;
 import com.chronicle.tavern.service.ChatService;
 import com.chronicle.tavern.service.ChatStreamRegistry;
+import com.chronicle.tavern.service.RpgStateEngineService;
 import com.chronicle.tavern.service.gateway.LlmChatRequest;
 import com.chronicle.tavern.service.gateway.LlmGateway;
 import com.chronicle.tavern.service.gateway.LlmStreamEvent;
@@ -40,6 +41,7 @@ public class ChatController {
 
     private final ChatService chatService;
     private final ChatStreamRegistry chatStreamRegistry;
+    private final RpgStateEngineService rpgStateEngineService;
     private final LlmGateway llmGateway;
     private final ObjectMapper objectMapper;
     private final ExecutorService chatStreamExecutor;
@@ -47,11 +49,13 @@ public class ChatController {
     public ChatController(
             ChatService chatService,
             ChatStreamRegistry chatStreamRegistry,
+            RpgStateEngineService rpgStateEngineService,
             LlmGateway llmGateway,
             ObjectMapper objectMapper
     ) {
         this.chatService = chatService;
         this.chatStreamRegistry = chatStreamRegistry;
+        this.rpgStateEngineService = rpgStateEngineService;
         this.llmGateway = llmGateway;
         this.objectMapper = objectMapper;
         AtomicInteger counter = new AtomicInteger(1);
@@ -135,6 +139,15 @@ public class ChatController {
         );
     }
 
+    @PatchMapping("/{id}/rpg-state")
+    public ApiResponse<UpdateRpgStateResponse> updateNodeRpgState(
+            @PathVariable("id") Long id,
+            @Valid @RequestBody UpdateRpgStateRequest request
+    ) {
+        Long userId = CurrentUserContext.requireUserId();
+        return ApiResponse.ok("RPG 状态快照已更新", chatService.updateNodeRpgState(id, userId, request));
+    }
+
     @PostMapping("/{id}/stop")
     public ApiResponse<StopChatStreamResponse> stopStream(
             @PathVariable("id") Long id,
@@ -203,6 +216,11 @@ public class ChatController {
         return emitter;
     }
 
+    private static final class CapturedRpgSignal {
+        Map<String, Object> delta;
+        boolean malformed;
+    }
+
     private void executeStreamingTurn(
             ChatService.PreparedChatTurn turn,
             ChatStreamRegistry.ActiveStreamHandle handle,
@@ -212,6 +230,7 @@ public class ChatController {
             Long userId
     ) {
         StringBuilder proseBuilder = new StringBuilder();
+        CapturedRpgSignal rpgSignal = new CapturedRpgSignal();
         boolean streamFailed = false;
         String errorMessage = null;
 
@@ -225,6 +244,9 @@ public class ChatController {
             startPayload.put("trimmedHistoryCount", turn.assembledPrompt().trimmedHistoryCount());
             startPayload.put("estimatedPromptTokens", turn.assembledPrompt().estimatedPromptTokens());
             startPayload.put("effectivePromptBudget", turn.assembledPrompt().effectivePromptBudget());
+            startPayload.put("activeRuleIds", turn.inheritedSnapshot() != null
+                    ? turn.inheritedSnapshot().getActiveRuleIds()
+                    : List.of());
             sendEvent(emitter, emitterClosed, handle, "start", startPayload);
 
             if (!handle.isCancelled()) {
@@ -232,13 +254,13 @@ public class ChatController {
                         turn.assembledPrompt().messages(),
                         turn.character().getName(),
                         parseJsonOrNull(turn.character().getRpgSchemaJson()),
-                        null
+                        rpgStateEngineService.snapshotToMap(turn.inheritedSnapshot())
                 );
 
                 llmGateway.streamChat(
                         turn.modelConfig(),
                         llmRequest,
-                        event -> handleGatewayEvent(event, proseBuilder, emitter, emitterClosed, handle),
+                        event -> handleGatewayEvent(event, proseBuilder, rpgSignal, emitter, emitterClosed, handle),
                         handle.getCancellation()
                 );
             }
@@ -255,8 +277,10 @@ public class ChatController {
             Thread.interrupted();
 
             boolean wasInterrupted = handle.isCancelled();
+            boolean rpgEnabled = turn.rpgSchema() != null && turn.rpgSchema().isEnabled();
             String finalStatus;
             ChatMessageNodeResponse persistedAssistant = null;
+            RpgStateEngineService.StateTransitionResult stateResult = null;
             String accumulated = proseBuilder.toString();
 
             try {
@@ -270,7 +294,8 @@ public class ChatController {
                                 accumulated,
                                 ChatService.STATUS_INTERRUPTED,
                                 turn.modelConfig().getModelName(),
-                                turn.inheritedRpgStateSnapshotJson()
+                                turn.inheritedRpgStateSnapshotJson(),
+                                null
                         );
                     }
                 } else if (streamFailed) {
@@ -283,11 +308,43 @@ public class ChatController {
                                 accumulated,
                                 ChatService.STATUS_INTERRUPTED,
                                 turn.modelConfig().getModelName(),
-                                turn.inheritedRpgStateSnapshotJson()
+                                turn.inheritedRpgStateSnapshotJson(),
+                                null
                         );
                     }
                 } else {
                     finalStatus = ChatService.STATUS_COMPLETED;
+                    String nextSnapshotJson = turn.inheritedRpgStateSnapshotJson();
+                    String nextDeltaJson = null;
+
+                    if (rpgEnabled) {
+                        if (rpgSignal.delta != null) {
+                            stateResult = rpgStateEngineService.applyLlmDelta(
+                                    turn.rpgSchema(),
+                                    turn.inheritedSnapshot(),
+                                    rpgSignal.delta
+                            );
+                        } else if (rpgSignal.malformed) {
+                            stateResult = rpgStateEngineService.buildDegradedTransition(
+                                    turn.rpgSchema(),
+                                    turn.inheritedSnapshot(),
+                                    RpgStateEngineService.DEGRADE_MALFORMED_JSON,
+                                    RpgStateEngineService.SOURCE_FALLBACK
+                            );
+                        } else {
+                            stateResult = rpgStateEngineService.buildDegradedTransition(
+                                    turn.rpgSchema(),
+                                    turn.inheritedSnapshot(),
+                                    RpgStateEngineService.DEGRADE_MISSING_TAG,
+                                    RpgStateEngineService.SOURCE_FALLBACK
+                            );
+                        }
+                        if (stateResult != null) {
+                            nextSnapshotJson = rpgStateEngineService.toJson(stateResult.snapshot());
+                            nextDeltaJson = rpgStateEngineService.toJson(stateResult.delta());
+                        }
+                    }
+
                     persistedAssistant = chatService.persistAssistantTurn(
                             turn.sessionId(),
                             userId,
@@ -295,7 +352,8 @@ public class ChatController {
                             accumulated,
                             ChatService.STATUS_COMPLETED,
                             turn.modelConfig().getModelName(),
-                            turn.inheritedRpgStateSnapshotJson()
+                            nextSnapshotJson,
+                            nextDeltaJson
                     );
                 }
             } catch (Exception persistEx) {
@@ -320,12 +378,34 @@ public class ChatController {
                     }
                     sendEventQuietly(emitter, emitterClosed, "error", errPayload);
                 } else {
+                    if (!wasInterrupted && rpgEnabled && stateResult != null && persistedAssistant != null) {
+                        Map<String, Object> statePayload = new LinkedHashMap<>();
+                        statePayload.put("streamId", handle.getStreamId());
+                        statePayload.put("sessionId", turn.sessionId());
+                        statePayload.put("nodeId", persistedAssistant.id());
+                        statePayload.put("snapshot", stateResult.snapshot());
+                        statePayload.put("delta", stateResult.delta());
+                        statePayload.put("newlyUnlockedMilestones", stateResult.delta().getNewlyUnlockedMilestones());
+                        statePayload.put("activeMilestones", stateResult.activeMilestones());
+                        sendEventQuietly(emitter, emitterClosed, "state", statePayload);
+                    }
+
                     Map<String, Object> donePayload = new LinkedHashMap<>();
                     donePayload.put("streamId", handle.getStreamId());
                     donePayload.put("sessionId", turn.sessionId());
                     donePayload.put("status", finalStatus);
                     donePayload.put("userNode", turn.userNode());
                     donePayload.put("assistantNode", persistedAssistant);
+                    donePayload.put("activeRpgState", stateResult != null
+                            ? stateResult.snapshot()
+                            : turn.inheritedSnapshot());
+                    donePayload.put("rpgStateDelta", stateResult != null ? stateResult.delta() : null);
+                    donePayload.put("newlyUnlockedMilestones", stateResult != null
+                            ? stateResult.delta().getNewlyUnlockedMilestones()
+                            : List.of());
+                    donePayload.put("activeMilestones", stateResult != null
+                            ? stateResult.activeMilestones()
+                            : turn.activeMilestones());
                     donePayload.put("matchedWorldbookEntries", turn.assembledPrompt().matchedWorldbookEntries());
                     donePayload.put("trimmedHistoryCount", turn.assembledPrompt().trimmedHistoryCount());
                     donePayload.put("estimatedPromptTokens", turn.assembledPrompt().estimatedPromptTokens());
@@ -340,6 +420,7 @@ public class ChatController {
     private void handleGatewayEvent(
             LlmStreamEvent event,
             StringBuilder proseBuilder,
+            CapturedRpgSignal rpgSignal,
             SseEmitter emitter,
             AtomicBoolean emitterClosed,
             ChatStreamRegistry.ActiveStreamHandle handle
@@ -351,10 +432,16 @@ public class ChatController {
             if (sendEvent(emitter, emitterClosed, handle, "token", Map.of("content", event.content()))) {
                 proseBuilder.append(event.content());
             }
+        } else if ("RPG_STATE".equalsIgnoreCase(event.type()) && event.rpgDelta() != null) {
+            rpgSignal.delta = event.rpgDelta();
+            rpgSignal.malformed = false;
+        } else if ("RPG_STATE_MALFORMED".equalsIgnoreCase(event.type())) {
+            if (rpgSignal.delta == null) {
+                rpgSignal.malformed = true;
+            }
         } else if ("ERROR".equalsIgnoreCase(event.type())) {
             throw new IllegalStateException(event.content() != null ? event.content() : "上游模型返回错误");
         }
-        // Note: RPG_STATE events are silently suppressed from prose tokens here and will be processed by Issue #9.
     }
 
     private boolean sendEvent(
