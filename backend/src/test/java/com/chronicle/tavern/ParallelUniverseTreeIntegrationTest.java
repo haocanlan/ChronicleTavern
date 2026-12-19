@@ -6,7 +6,6 @@ import com.github.tomakehurst.wiremock.client.WireMock;
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MvcResult;
 
@@ -304,17 +303,18 @@ class ParallelUniverseTreeIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void markdownExportStandardAiPolishedAndCrossUserOwnershipProtection() throws Exception {
-        TestUserSession owner = registerUser("export_owner", "pass1234", "吟游旅人");
-        TestUserSession intruder = registerUser("export_intruder", "pass1234", "越权访客");
+    void removedMarkdownExportEndpointsStructuredRecapSuggestionsAndCrossUserIsolation() throws Exception {
+        TestUserSession owner = registerUser("recap_owner", "pass1234", "吟游旅人");
+        TestUserSession intruder = registerUser("recap_intruder", "pass1234", "越权访客");
 
         WireMockServer wm = startWireMock();
-        Long wmModelId = createWireMockModel(owner, "Export Polish WM", wm.baseUrl() + "/v1", "sk-export-123456", "gpt-polish");
+        Long wmModelId = createWireMockModel(owner, "Recap Suggest WM", wm.baseUrl() + "/v1", "sk-recap-123456", "gpt-recap");
 
         Long charId = createCharacterWithRpg(
                 owner,
                 "星见琉璃",
                 "天文台见习占星师",
+                "在流星雨结束前解开她的心结并许下星夜之约",
                 "穹顶之下，星盘缓缓旋转，她回眸望向你。",
                 buildTestRpgSchema(55, 100)
         );
@@ -322,38 +322,88 @@ class ParallelUniverseTreeIntegrationTest extends AbstractIntegrationTest {
         Long sessionId = created.path("session").path("id").asLong();
         Long rootId = created.path("messages").get(0).path("id").asLong();
 
-        // Turn 1 via WireMock: affection 55 + 5 = 60 -> unlocks milestone "心防松动：微光下的坦白"!
-        stubOpenAiStream(wm, List.of(
-                "星见琉璃轻抚着星盘边缘，眸光在微光下柔和下来。",
-                "<rpg_state>{\"statChanges\":{\"affection\":5},\"emotion\":\"shy\",\"addTags\":[\"心意微动\"]}</rpg_state>"
-        ));
-        JsonNode turn1 = getEventJson(performSsePost(owner, "/api/chat/sessions/" + sessionId + "/messages/stream",
-                Map.of("content", "我带了一份礼物来赴约，顺便听听你的故事", "branchLabel", "星夜定约")), "done");
-        Long ai1Id = turn1.path("assistantNode").path("id").asLong();
-
-        // 1. Standard Markdown download export (polishWithAi = false)
-        MvcResult rawExportRes = mockMvc.perform(post("/api/chat/sessions/{id}/export/markdown", sessionId)
+        // 1. Removed Markdown export & preview endpoints MUST be inaccessible (404/405)
+        int exportStatus = mockMvc.perform(post("/api/chat/sessions/{id}/export/markdown", sessionId)
                         .header("Authorization", owner.bearerHeader())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of(
-                                "polishWithAi", false,
-                                "includeRpgSummary", true
-                        ))))
-                .andExpect(status().isOk())
-                .andExpect(header().string("X-Export-Polished", "false"))
-                .andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION, org.hamcrest.Matchers.containsString("attachment;")))
-                .andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION, org.hamcrest.Matchers.containsString(".md")))
-                .andReturn();
-        String rawMd = rawExportRes.getResponse().getContentAsString(StandardCharsets.UTF_8);
-        assertThat(rawMd)
-                .contains("编年史酒馆剧情战报")
-                .contains("星见琉璃")
-                .contains("吟游旅人")
-                .contains("心防松动：微光下的坦白")
-                .contains("我带了一份礼物来赴约")
-                .contains("命运档案");
+                        .content("{}"))
+                .andReturn().getResponse().getStatus();
+        assertThat(exportStatus).isIn(404, 405);
 
-        // 2. AI-polished Markdown export using WireMock OpenAI-compatible model (verifies fence stripping & prompt content)
+        int previewStatus = mockMvc.perform(post("/api/chat/sessions/{id}/export/markdown/preview", sessionId)
+                        .header("Authorization", owner.bearerHeader())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andReturn().getResponse().getStatus();
+        assertThat(previewStatus).isIn(404, 405);
+
+        // 2. Turn 1: Fragmented <rpg_state> with endingReached=true & endingTitle + milestone unlock
+        stubOpenAiStream(wm, List.of(
+                "星见琉璃轻抚着星盘边缘，",
+                "眸光在流星微光下彻底柔和下来。",
+                "<rpg",
+                "_state>{\"stats\":{\"affection\":15,\"hp\":-10},\"emotion\":\"shy\",",
+                "\"reason\":\"诚挚赴约并解开心结\",\"endingReached\":true,\"endingTitle\":\"星辉下的定约\"}</rpg_st",
+                "ate>"
+        ));
+        List<SseEventRecord> turn1Events = performSsePost(owner, "/api/chat/sessions/" + sessionId + "/messages/stream",
+                Map.of("content", "我带着星夜礼物来赴约，想听听你的心事", "branchLabel", "星夜定约"));
+
+        JsonNode turn1State = getEventJson(turn1Events, "state");
+        assertThat(turn1State.path("endingReached").asBoolean()).isTrue();
+        assertThat(turn1State.path("endingTitle").asText()).isEqualTo("星辉下的定约");
+        assertThat(turn1State.path("delta").path("endingReached").asBoolean()).isTrue();
+        assertThat(turn1State.path("delta").path("endingTitle").asText()).isEqualTo("星辉下的定约");
+
+        JsonNode turn1Done = getEventJson(turn1Events, "done");
+        Long endingNodeId = turn1Done.path("assistantNode").path("id").asLong();
+        assertThat(turn1Done.path("endingReached").asBoolean()).isTrue();
+        assertThat(turn1Done.path("endingTitle").asText()).isEqualTo("星辉下的定约");
+        assertThat(turn1Done.path("assistantNode").path("content").asText())
+                .isEqualTo("星见琉璃轻抚着星盘边缘，眸光在流星微光下彻底柔和下来。")
+                .doesNotContain("<rpg_state>")
+                .doesNotContain("endingReached");
+        assertThat(turn1Done.path("assistantNode").path("endingReached").asBoolean()).isTrue();
+        assertThat(turn1Done.path("assistantNode").path("endingTitle").asText()).isEqualTo("星辉下的定约");
+
+        // Verify persistence on GET /sessions/{id} and GET /sessions/{id}/tree
+        mockMvc.perform(get("/api/chat/sessions/{id}", sessionId)
+                        .header("Authorization", owner.bearerHeader()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.messages[2].endingReached").value(true))
+                .andExpect(jsonPath("$.data.messages[2].endingTitle").value("星辉下的定约"));
+
+        MvcResult treeRes = mockMvc.perform(get("/api/chat/sessions/{id}/tree", sessionId)
+                        .header("Authorization", owner.bearerHeader()))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode treeNodes = objectMapper.readTree(treeRes.getResponse().getContentAsString(StandardCharsets.UTF_8))
+                .path("data").path("nodes");
+        boolean foundEndingInTree = false;
+        for (JsonNode n : treeNodes) {
+            if (n.path("id").asLong() == endingNodeId) {
+                foundEndingInTree = n.path("endingReached").asBoolean()
+                        && "星辉下的定约".equals(n.path("endingTitle").asText());
+            }
+        }
+        assertThat(foundEndingInTree).isTrue();
+
+        // Fork a second branch from root WITHOUT ending to verify branch-scoped targetNodeId recap
+        wm.resetAll();
+        stubOpenAiStream(wm, List.of(
+                "她微微一怔，收回了望向星盘的视线。",
+                "<rpg_state>{\"stats\":{\"affection\":-5},\"emotion\":\"neutral\",\"endingReached\":false}</rpg_state>"
+        ));
+        JsonNode altForkDone = getEventJson(performSsePost(
+                owner,
+                "/api/chat/sessions/" + sessionId + "/nodes/" + rootId + "/fork/stream",
+                Map.of("content", "今夜星象似乎有些诡异", "branchLabel", "试探线")
+        ), "done");
+        Long altNodeId = altForkDone.path("assistantNode").path("id").asLong();
+        assertThat(altForkDone.path("endingReached").asBoolean()).isFalse();
+        assertThat(altForkDone.path("assistantNode").path("endingReached").asBoolean()).isFalse();
+
+        // 3. Structured Story Recap API on explicit targetNodeId (endingNodeId)
         wm.resetAll();
         wm.stubFor(WireMock.post(WireMock.urlEqualTo("/v1/chat/completions"))
                 .willReturn(WireMock.aResponse()
@@ -363,47 +413,84 @@ class ParallelUniverseTreeIntegrationTest extends AbstractIntegrationTest {
                                 "choices", List.of(Map.of(
                                         "message", Map.of(
                                                 "role", "assistant",
-                                                "content", "```markdown\n# 《星夜编年史》\n\n## 第一章 · 穹顶微光\n\n*星屑无声坠落，两人的命运自此交汇。*\n\n里程碑：心防松动：微光下的坦白\n```"
+                                                "content", "```json\n{\"title\":\"星辉下的定约 · 终章\",\"endingStatus\":\"ACHIEVED\",\"endingLabel\":\"达成结局\",\"summary\":\"在流星雨划过天文台穹顶的夜晚，你带着心意赴约，让星见琉璃彻底卸下心防。\",\"keyChoices\":[\"携带礼物真诚赴约并主动倾听她的心事\"],\"epilogue\":\"星盘仍在转动，而这一夜的誓言已被铭记。\"}\n```"
                                         )
                                 ))
                         )))));
 
-        MvcResult polishedDownloadRes = mockMvc.perform(post("/api/chat/sessions/{id}/export/markdown", sessionId)
+        MvcResult recapRes = mockMvc.perform(post("/api/chat/sessions/{id}/recap", sessionId)
                         .header("Authorization", owner.bearerHeader())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of(
-                                "polishWithAi", true,
-                                "modelConfigId", wmModelId
-                        ))))
+                        .content(objectMapper.writeValueAsString(Map.of("targetNodeId", endingNodeId))))
                 .andExpect(status().isOk())
-                .andExpect(header().string("X-Export-Polished", "true"))
+                .andExpect(jsonPath("$.data.sessionId").value(sessionId))
+                .andExpect(jsonPath("$.data.targetNodeId").value(endingNodeId))
+                .andExpect(jsonPath("$.data.title").value("星辉下的定约 · 终章"))
+                .andExpect(jsonPath("$.data.endingStatus").value("ACHIEVED"))
+                .andExpect(jsonPath("$.data.endingLabel").value("达成结局"))
+                .andExpect(jsonPath("$.data.endingReached").value(true))
+                .andExpect(jsonPath("$.data.endingTitle").value("星辉下的定约"))
+                .andExpect(jsonPath("$.data.turnCount").value(1))
+                .andExpect(jsonPath("$.data.finalEmotion").value("shy"))
+                .andExpect(jsonPath("$.data.modelName").value("gpt-recap"))
+                .andExpect(jsonPath("$.data.keyChoices.length()").value(1))
+                .andExpect(jsonPath("$.data.unlockedMilestones[0]").value("心防松动：微光下的坦白"))
                 .andReturn();
-        assertThat(polishedDownloadRes.getResponse().getContentAsString(StandardCharsets.UTF_8))
-                .startsWith("# 《星夜编年史》")
+        JsonNode recapData = objectMapper.readTree(recapRes.getResponse().getContentAsString(StandardCharsets.UTF_8)).path("data");
+        assertThat(recapData.path("statChanges")).hasSize(2);
+        assertThat(recapData.path("statChanges").get(0).path("initialValue").asInt()).isEqualTo(55);
+        assertThat(recapData.path("statChanges").get(0).path("finalValue").asInt()).isEqualTo(70);
+        assertThat(recapData.path("statChanges").get(0).path("delta").asInt()).isEqualTo(15);
+        assertThat(recapData.path("copyText").asText())
+                .contains("星辉下的定约 · 终章")
+                .contains("好感度：55 → 70 (+15)")
                 .contains("心防松动：微光下的坦白");
 
-        MvcResult previewRes = mockMvc.perform(post("/api/chat/sessions/{id}/export/markdown/preview", sessionId)
+        String recapPromptBody = extractLastWireMockBody(wm);
+        assertThat(recapPromptBody)
+                .contains("在流星雨结束前解开她的心结并许下星夜之约")
+                .contains("我带着星夜礼物来赴约")
+                .contains("心防松动：微光下的坦白")
+                .doesNotContain("今夜星象似乎有些诡异");
+
+        // 4. On-Demand Chat Suggestions API ("帮我想一句") on current branch (altNodeId)
+        wm.resetAll();
+        wm.stubFor(WireMock.post(WireMock.urlEqualTo("/v1/chat/completions"))
+                .willReturn(WireMock.aResponse()
+                        .withStatus(200)
+                        .withHeader("Content-Type", "application/json")
+                        .withBody(objectMapper.writeValueAsString(Map.of(
+                                "choices", List.of(Map.of(
+                                        "message", Map.of(
+                                                "role", "assistant",
+                                                "content", "{\"suggestions\":[{\"tone\":\"advance\",\"label\":\"推进剧情\",\"text\":\"能带我看看星盘上那颗异常亮起的星吗？\"},{\"tone\":\"gentle\",\"label\":\"温和试探\",\"text\":\"你好像有心事，不介意的话我可以陪你坐一会儿。\"},{\"tone\":\"twist\",\"label\":\"制造转折\",\"text\":\"其实我早就见过这张星图，它少了最关键的一角。\"}]}"
+                                        )
+                                ))
+                        )))));
+
+        mockMvc.perform(post("/api/chat/sessions/{id}/suggestions", sessionId)
                         .header("Authorization", owner.bearerHeader())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of(
-                                "polishWithAi", true,
-                                "modelConfigId", wmModelId
-                        ))))
+                        .content("{}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.polished").value(true))
-                .andExpect(jsonPath("$.data.modelName").value("gpt-polish"))
-                .andExpect(jsonPath("$.data.milestoneCount").value(1))
-                .andReturn();
-        JsonNode previewData = objectMapper.readTree(previewRes.getResponse().getContentAsString(StandardCharsets.UTF_8)).path("data");
-        assertThat(previewData.path("markdown").asText())
-                .startsWith("# 《星夜编年史》")
-                .doesNotContain("```markdown")
-                .contains("## 第一章 · 穹顶微光");
+                .andExpect(jsonPath("$.data.sessionId").value(sessionId))
+                .andExpect(jsonPath("$.data.anchorNodeId").value(altNodeId))
+                .andExpect(jsonPath("$.data.modelName").value("gpt-recap"))
+                .andExpect(jsonPath("$.data.suggestions.length()").value(3))
+                .andExpect(jsonPath("$.data.suggestions[0].tone").value("advance"))
+                .andExpect(jsonPath("$.data.suggestions[0].label").value("推进剧情"))
+                .andExpect(jsonPath("$.data.suggestions[1].tone").value("gentle"))
+                .andExpect(jsonPath("$.data.suggestions[1].label").value("温和试探"))
+                .andExpect(jsonPath("$.data.suggestions[2].tone").value("twist"))
+                .andExpect(jsonPath("$.data.suggestions[2].label").value("制造转折"));
 
-        String polishReqBody = extractLastWireMockBody(wm);
-        assertThat(polishReqBody).contains("心防松动：微光下的坦白").contains("我带了一份礼物来赴约");
+        String suggestPromptBody = extractLastWireMockBody(wm);
+        assertThat(suggestPromptBody)
+                .contains("在流星雨结束前解开她的心结并许下星夜之约")
+                .contains("今夜星象似乎有些诡异")
+                .contains("星见琉璃");
 
-        // 4. Cross-user ownership guard checks (403 Forbidden for intruder)
+        // 5. Cross-user ownership guard checks (403 Forbidden for intruder)
         mockMvc.perform(get("/api/chat/sessions/{id}/tree", sessionId)
                         .header("Authorization", intruder.bearerHeader()))
                 .andExpect(status().isForbidden());
@@ -412,18 +499,23 @@ class ParallelUniverseTreeIntegrationTest extends AbstractIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isForbidden());
-        mockMvc.perform(patch("/api/chat/sessions/{id}/nodes/{nodeId}", sessionId, ai1Id)
+        mockMvc.perform(patch("/api/chat/sessions/{id}/nodes/{nodeId}", sessionId, endingNodeId)
                         .header("Authorization", intruder.bearerHeader())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"branchLabel\":\"越权标签\"}"))
                 .andExpect(status().isForbidden());
-        mockMvc.perform(get("/api/chat/sessions/{id}/nodes/{nodeId}/delete-preview", sessionId, ai1Id)
+        mockMvc.perform(get("/api/chat/sessions/{id}/nodes/{nodeId}/delete-preview", sessionId, endingNodeId)
                         .header("Authorization", intruder.bearerHeader()))
                 .andExpect(status().isForbidden());
-        mockMvc.perform(delete("/api/chat/sessions/{id}/nodes/{nodeId}", sessionId, ai1Id)
+        mockMvc.perform(delete("/api/chat/sessions/{id}/nodes/{nodeId}", sessionId, endingNodeId)
                         .header("Authorization", intruder.bearerHeader()))
                 .andExpect(status().isForbidden());
-        mockMvc.perform(post("/api/chat/sessions/{id}/export/markdown", sessionId)
+        mockMvc.perform(post("/api/chat/sessions/{id}/recap", sessionId)
+                        .header("Authorization", intruder.bearerHeader())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/chat/sessions/{id}/suggestions", sessionId)
                         .header("Authorization", intruder.bearerHeader())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
@@ -559,11 +651,25 @@ class ParallelUniverseTreeIntegrationTest extends AbstractIntegrationTest {
             String firstMessage,
             Map<String, Object> rpgSchema
     ) throws Exception {
+        return createCharacterWithRpg(user, name, desc, null, firstMessage, rpgSchema);
+    }
+
+    private Long createCharacterWithRpg(
+            TestUserSession user,
+            String name,
+            String desc,
+            String storyGoal,
+            String firstMessage,
+            Map<String, Object> rpgSchema
+    ) throws Exception {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("name", name);
         body.put("description", desc);
         body.put("personality", "外冷内热、观察敏锐");
         body.put("scenario", "琥珀酒馆壁炉旁");
+        if (storyGoal != null) {
+            body.put("storyGoal", storyGoal);
+        }
         body.put("firstMessage", firstMessage);
         body.put("tags", List.of("奇幻", "剧情树"));
         body.put("rpgSchema", rpgSchema);

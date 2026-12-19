@@ -9,12 +9,15 @@ import DeleteBranchDialog from '@/components/chat/DeleteBranchDialog.vue'
 import EditForkDialog from '@/components/chat/EditForkDialog.vue'
 import NewSessionDialog from '@/components/chat/NewSessionDialog.vue'
 import RpgStateAdjustDialog from '@/components/chat/RpgStateAdjustDialog.vue'
+import StoryRecapDialog from '@/components/chat/StoryRecapDialog.vue'
 import {
   checkoutChatNodeApi,
   createChatSessionApi,
   deleteBranchApi,
   deleteChatSessionApi,
   editForkAssistantNodeApi,
+  generateChatSuggestionsApi,
+  generateStoryRecapApi,
   getChatSessionApi,
   getChatTreeApi,
   listChatSessionsApi,
@@ -41,11 +44,13 @@ import type {
   ChatMessageNode,
   ChatSessionDetail,
   ChatSessionSummary,
+  ChatSuggestionItem,
   ChatTreeResponse,
   CreateChatSessionPayload,
   DeleteBranchPreview,
   RpgStateDelta,
   RpgUnlockedMilestone,
+  StoryRecapResponse,
   UpdateRpgStatePayload
 } from '@/types/chat'
 import type { WorldbookResponse } from '@/types/worldbook'
@@ -102,6 +107,17 @@ const lastRpgDelta = ref<RpgStateDelta | null>(null)
 const rpgAdjustVisible = ref(false)
 const savingRpgAdjust = ref(false)
 
+// Story Recap Sheet state
+const recapVisible = ref(false)
+const recapData = ref<StoryRecapResponse | null>(null)
+const loadingRecap = ref(false)
+const recapError = ref<string | null>(null)
+const recapTargetNodeId = ref<number | null>(null)
+
+// On-demand Chat Suggestions state (never auto-fired)
+const suggestions = ref<ChatSuggestionItem[]>([])
+const loadingSuggestions = ref(false)
+
 const activeSessionId = computed(() => activeDetail.value?.session.id ?? null)
 
 function generateStreamId(): string {
@@ -114,6 +130,8 @@ function generateStreamId(): string {
 function resetTurnTransientState() {
   lastRpgDelta.value = null
   forkTargetNode.value = null
+  suggestions.value = []
+  loadingSuggestions.value = false
 }
 
 function syncLastRpgDeltaFromDetail(detail: ChatSessionDetail | null) {
@@ -533,6 +551,7 @@ async function handleSendMessage(payload: {
   const sessionId = activeDetail.value.session.id
   const targetParentId = payload.parentNodeId ?? null
   forkTargetNode.value = null
+  suggestions.value = []
 
   await runStreamingOperation(sessionId, payload.content, (streamId, callbacks, signal) => {
     if (targetParentId !== null) {
@@ -587,6 +606,7 @@ async function performCheckout(nodeId: number, followToLeaf: boolean, toastText?
     const detail = await checkoutChatNodeApi(sessionId, nodeId, followToLeaf)
     activeDetail.value = detail
     forkTargetNode.value = null
+    suggestions.value = []
     syncLastRpgDeltaFromDetail(detail)
     await refreshTreeQuietly(sessionId)
     refreshSessionsQuietly()
@@ -832,6 +852,88 @@ async function handleSubmitRpgAdjust(payload: UpdateRpgStatePayload) {
   }
 }
 
+// ---- Story Recap Sheet & On-Demand Suggestions ----
+
+async function fetchStoryRecap(sessionId: number, targetNodeId: number | null) {
+  recapVisible.value = true
+  recapTargetNodeId.value = targetNodeId
+  recapData.value = null
+  recapError.value = null
+  loadingRecap.value = true
+  try {
+    const guarded = await modelSetupStore.runWithModelGuard(
+      () =>
+        generateStoryRecapApi(
+          sessionId,
+          targetNodeId != null ? { targetNodeId } : {}
+        ),
+      {
+        heading: '先配置一个可用模型',
+        subtitle: '只需两步粘贴 API Key，校验通过后将自动为你生成本局剧情小结。'
+      }
+    )
+    if (!guarded.executed) {
+      recapVisible.value = false
+      return
+    }
+    recapData.value = guarded.result ?? null
+  } catch (err) {
+    recapError.value = err instanceof Error ? err.message : '生成本局剧情小结失败'
+  } finally {
+    loadingRecap.value = false
+  }
+}
+
+async function handleOpenRecap(targetNodeId?: number | null) {
+  if (!activeDetail.value || streaming.value) return
+  const resolvedNodeId = targetNodeId ?? activeDetail.value.session.currentNodeId ?? null
+  await fetchStoryRecap(activeDetail.value.session.id, resolvedNodeId)
+}
+
+async function handleRegenerateRecap() {
+  if (!activeDetail.value || loadingRecap.value) return
+  await fetchStoryRecap(
+    activeDetail.value.session.id,
+    recapTargetNodeId.value ?? activeDetail.value.session.currentNodeId ?? null
+  )
+}
+
+function handleOpenGraphFromRecap() {
+  centerViewMode.value = 'graph'
+}
+
+async function handleRequestSuggestions() {
+  if (!activeDetail.value || streaming.value || loadingSuggestions.value) return
+  const sessionId = activeDetail.value.session.id
+  const anchorNodeId = forkTargetNode.value?.id ?? activeDetail.value.session.currentNodeId ?? null
+  loadingSuggestions.value = true
+  try {
+    const guarded = await modelSetupStore.runWithModelGuard(
+      () =>
+        generateChatSuggestionsApi(
+          sessionId,
+          anchorNodeId != null ? { targetNodeId: anchorNodeId } : {}
+        ),
+      {
+        heading: '先配置一个可用模型',
+        subtitle: '只需两步粘贴 API Key，校验通过后将立即为你构思 3 条回复建议。'
+      }
+    )
+    if (!guarded.executed || !guarded.result) return
+    if (activeSessionId.value === sessionId) {
+      suggestions.value = guarded.result.suggestions || []
+    }
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : '生成灵感建议失败')
+  } finally {
+    loadingSuggestions.value = false
+  }
+}
+
+function handleClearSuggestions() {
+  suggestions.value = []
+}
+
 watch(centerViewMode, (mode) => {
   if (mode === 'graph' && activeSessionId.value) {
     refreshTreeQuietly(activeSessionId.value)
@@ -947,9 +1049,14 @@ onBeforeUnmount(() => {
           :streaming-content="streamingContent"
           :pending-user-content="pendingUserContent"
           :fork-target-node="forkTargetNode"
+          :suggestions="suggestions"
+          :loading-suggestions="loadingSuggestions"
           @create-new="openNewSessionDialog"
           @rename-current="handleRenameCurrent"
           @change-persona="handleHotSwapPersona"
+          @open-recap="handleOpenRecap"
+          @request-suggestions="handleRequestSuggestions"
+          @clear-suggestions="handleClearSuggestions"
           @send-message="handleSendMessage"
           @stop-generation="handleStopGeneration"
           @switch-sibling="handleSwitchSibling"
@@ -1016,6 +1123,18 @@ onBeforeUnmount(() => {
       :loading-preview="loadingDeletePreview"
       :deleting="deletingBranch"
       @confirm="handleConfirmDeleteBranch"
+    />
+
+    <!-- Structured Story Recap Sheet Modal -->
+    <StoryRecapDialog
+      v-model:visible="recapVisible"
+      :recap="recapData"
+      :loading="loadingRecap"
+      :error="recapError"
+      :character-name="activeDetail?.character?.name || activeDetail?.session.characterName"
+      :session-title="activeDetail?.session.title"
+      @regenerate="handleRegenerateRecap"
+      @open-graph="handleOpenGraphFromRecap"
     />
   </div>
 </template>

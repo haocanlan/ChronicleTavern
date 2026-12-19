@@ -7,16 +7,18 @@ import type {
   ChatStreamDoneEvent,
   ChatStreamStartEvent,
   ChatStreamStateEvent,
+  ChatSuggestionsPayload,
+  ChatSuggestionsResponse,
   ChatTreeResponse,
   CreateChatSessionPayload,
   DeleteBranchPreview,
   DeleteBranchResponse,
   EditForkNodePayload,
-  ExportMarkdownPayload,
-  ExportMarkdownResponse,
   RegenerateNodePayload,
   SendChatMessagePayload,
   StopChatStreamResponse,
+  StoryRecapPayload,
+  StoryRecapResponse,
   UpdateChatSessionPayload,
   UpdateRpgStatePayload,
   UpdateRpgStateResponse,
@@ -141,86 +143,28 @@ export function editForkAssistantNodeApi(
   )
 }
 
-export function previewExportMarkdownApi(
+export function generateStoryRecapApi(
   sessionId: number,
-  payload: ExportMarkdownPayload
-): Promise<ExportMarkdownResponse> {
+  payload?: StoryRecapPayload
+): Promise<StoryRecapResponse> {
   return unwrap(
-    http.post<ApiResponse<ExportMarkdownResponse>>(
-      `/chat/sessions/${sessionId}/export/markdown/preview`,
-      payload
+    http.post<ApiResponse<StoryRecapResponse>>(
+      `/chat/sessions/${sessionId}/recap`,
+      payload ?? {}
     )
   )
 }
 
-function parseFilenameFromContentDisposition(header: string | null, fallback: string): string {
-  if (!header) return fallback
-  const utf8Match = header.match(/filename\*=UTF-8''([^;]+)/i)
-  if (utf8Match?.[1]) {
-    try {
-      return decodeURIComponent(utf8Match[1].trim())
-    } catch {
-      return fallback
-    }
-  }
-  const basicMatch = header.match(/filename="([^"]+)"/i)
-  if (basicMatch?.[1]) {
-    return basicMatch[1].trim()
-  }
-  return fallback
-}
-
-export async function downloadExportMarkdownApi(
+export function generateChatSuggestionsApi(
   sessionId: number,
-  payload: ExportMarkdownPayload,
-  fallbackFilename = 'chronicle-story.md'
-): Promise<string> {
-  const token = localStorage.getItem(TOKEN_STORAGE_KEY)
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    Accept: 'text/markdown'
-  }
-  if (token) {
-    headers.Authorization = `Bearer ${token}`
-  }
-
-  const response = await fetch(`/api/chat/sessions/${sessionId}/export/markdown`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(payload)
-  })
-
-  if (!response.ok) {
-    let message = `导出 Markdown 战报失败（HTTP ${response.status}）`
-    let errorCode: string | null = null
-    try {
-      const errBody = (await response.json()) as Partial<ApiResponse<unknown>>
-      if (errBody?.message) {
-        message = errBody.message
-      }
-      if (errBody?.errorCode) {
-        errorCode = errBody.errorCode
-      }
-    } catch {
-      // ignore non-JSON body
-    }
-    throw new TavernApiError(message, response.status, errorCode)
-  }
-
-  const blob = await response.blob()
-  const filename = parseFilenameFromContentDisposition(
-    response.headers.get('content-disposition'),
-    fallbackFilename
+  payload?: ChatSuggestionsPayload
+): Promise<ChatSuggestionsResponse> {
+  return unwrap(
+    http.post<ApiResponse<ChatSuggestionsResponse>>(
+      `/chat/sessions/${sessionId}/suggestions`,
+      payload ?? {}
+    )
   )
-  const url = URL.createObjectURL(blob)
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = filename
-  document.body.appendChild(anchor)
-  anchor.click()
-  anchor.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
-  return filename
 }
 
 export interface StreamChatMessageCallbacks {

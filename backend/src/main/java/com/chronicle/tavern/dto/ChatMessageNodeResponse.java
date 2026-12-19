@@ -18,6 +18,8 @@ public record ChatMessageNodeResponse(
         String modelName,
         JsonNode rpgStateSnapshot,
         JsonNode rpgStateDelta,
+        boolean endingReached,
+        String endingTitle,
         int siblingOrder,
         int siblingIndex,
         int siblingCount,

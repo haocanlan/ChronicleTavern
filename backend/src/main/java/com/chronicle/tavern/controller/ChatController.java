@@ -17,7 +17,6 @@ import jakarta.annotation.PreDestroy;
 import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -25,8 +24,6 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.io.IOException;
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -204,28 +201,22 @@ public class ChatController {
         return ApiResponse.ok("已创建编辑后的平行分支", chatService.editForkAssistantNode(id, nodeId, userId, request));
     }
 
-    @PostMapping("/{id}/export/markdown/preview")
-    public ApiResponse<ExportMarkdownResponse> previewMarkdownExport(
+    @PostMapping("/{id}/recap")
+    public ApiResponse<StoryRecapResponse> generateStoryRecap(
             @PathVariable("id") Long id,
-            @RequestBody(required = false) ExportMarkdownRequest request
+            @RequestBody(required = false) StoryRecapRequest request
     ) {
         Long userId = CurrentUserContext.requireUserId();
-        return ApiResponse.ok(chatService.exportMarkdownReport(id, userId, request));
+        return ApiResponse.ok(chatService.generateStoryRecap(id, userId, request));
     }
 
-    @PostMapping("/{id}/export/markdown")
-    public ResponseEntity<byte[]> exportMarkdown(
+    @PostMapping("/{id}/suggestions")
+    public ApiResponse<ChatSuggestionsResponse> generateChatSuggestions(
             @PathVariable("id") Long id,
-            @RequestBody(required = false) ExportMarkdownRequest request
+            @RequestBody(required = false) ChatSuggestionsRequest request
     ) {
         Long userId = CurrentUserContext.requireUserId();
-        ExportMarkdownResponse export = chatService.exportMarkdownReport(id, userId, request);
-        byte[] bytes = export.markdown().getBytes(StandardCharsets.UTF_8);
-        return ResponseEntity.ok()
-                .contentType(new MediaType("text", "markdown", StandardCharsets.UTF_8))
-                .header(HttpHeaders.CONTENT_DISPOSITION, buildMarkdownContentDisposition(export.filename()))
-                .header("X-Export-Polished", String.valueOf(export.polished()))
-                .body(bytes);
+        return ApiResponse.ok(chatService.generateChatSuggestions(id, userId, request));
     }
 
     @PostMapping(value = "/{id}/messages/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
@@ -413,6 +404,7 @@ public class ChatController {
             String finalStatus;
             ChatMessageNodeResponse persistedAssistant = null;
             RpgStateEngineService.StateTransitionResult stateResult = null;
+            RpgStateEngineService.EndingSignal endingSignal = RpgStateEngineService.EndingSignal.none();
             String accumulated = proseBuilder.toString();
 
             try {
@@ -428,7 +420,9 @@ public class ChatController {
                                 turn.modelConfig().getModelName(),
                                 turn.inheritedRpgStateSnapshotJson(),
                                 null,
-                                turn.assistantBranchLabel()
+                                turn.assistantBranchLabel(),
+                                false,
+                                null
                         );
                     }
                 } else if (streamFailed) {
@@ -443,13 +437,19 @@ public class ChatController {
                                 turn.modelConfig().getModelName(),
                                 turn.inheritedRpgStateSnapshotJson(),
                                 null,
-                                turn.assistantBranchLabel()
+                                turn.assistantBranchLabel(),
+                                false,
+                                null
                         );
                     }
                 } else {
                     finalStatus = ChatService.STATUS_COMPLETED;
                     String nextSnapshotJson = turn.inheritedRpgStateSnapshotJson();
                     String nextDeltaJson = null;
+
+                    if (rpgSignal.delta != null) {
+                        endingSignal = rpgStateEngineService.extractEndingSignal(rpgSignal.delta);
+                    }
 
                     if (rpgEnabled) {
                         if (rpgSignal.delta != null) {
@@ -488,7 +488,9 @@ public class ChatController {
                             turn.modelConfig().getModelName(),
                             nextSnapshotJson,
                             nextDeltaJson,
-                            turn.assistantBranchLabel()
+                            turn.assistantBranchLabel(),
+                            endingSignal.reached(),
+                            endingSignal.title()
                     );
                 }
             } catch (Exception persistEx) {
@@ -522,6 +524,8 @@ public class ChatController {
                         statePayload.put("delta", stateResult.delta());
                         statePayload.put("newlyUnlockedMilestones", stateResult.delta().getNewlyUnlockedMilestones());
                         statePayload.put("activeMilestones", stateResult.activeMilestones());
+                        statePayload.put("endingReached", endingSignal.reached());
+                        statePayload.put("endingTitle", endingSignal.title());
                         sendEventQuietly(emitter, emitterClosed, "state", statePayload);
                     }
 
@@ -541,6 +545,8 @@ public class ChatController {
                     donePayload.put("activeMilestones", stateResult != null
                             ? stateResult.activeMilestones()
                             : turn.activeMilestones());
+                    donePayload.put("endingReached", endingSignal.reached());
+                    donePayload.put("endingTitle", endingSignal.title());
                     donePayload.put("matchedWorldbookEntries", turn.assembledPrompt().matchedWorldbookEntries());
                     donePayload.put("trimmedHistoryCount", turn.assembledPrompt().trimmedHistoryCount());
                     donePayload.put("estimatedPromptTokens", turn.assembledPrompt().estimatedPromptTokens());
@@ -627,22 +633,6 @@ public class ChatController {
         } catch (IllegalStateException ex) {
             log.debug("SSE emitter already completed: {}", ex.getMessage());
         }
-    }
-
-    private String buildMarkdownContentDisposition(String rawFilename) {
-        String base = (rawFilename == null || rawFilename.isBlank()) ? "chronicle-story.md" : rawFilename.trim();
-        if (!base.toLowerCase().endsWith(".md")) {
-            base = base + ".md";
-        }
-        String stem = base.substring(0, base.length() - 3);
-        String asciiSafe = stem.replaceAll("[^a-zA-Z0-9._-]", "_")
-                .replaceAll("_+", "_")
-                .replaceAll("^_+|_+$", "");
-        if (asciiSafe.isEmpty()) {
-            asciiSafe = "chronicle-story";
-        }
-        String encoded = URLEncoder.encode(base, StandardCharsets.UTF_8).replace("+", "%20");
-        return "attachment; filename=\"" + asciiSafe + ".md\"; filename*=UTF-8''" + encoded;
     }
 
     private JsonNode parseJsonOrNull(String json) {

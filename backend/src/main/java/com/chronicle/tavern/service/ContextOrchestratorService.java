@@ -395,7 +395,15 @@ public class ContextOrchestratorService {
 
     private String buildRpgProtocolSection(RpgSchemaConfig rpgSchema, CharacterCard character) {
         if (rpgSchema == null || !rpgSchema.isEnabled()) {
-            return "";
+            StringBuilder pureSb = new StringBuilder();
+            pureSb.append("【短剧本结局判定协议】\n");
+            pureSb.append("普通推进回合只需正常输出沉浸式剧情正文，无需附带任何控制标签。\n");
+            pureSb.append("当且仅当你判定本分支已明确达成或彻底未能达成「本局小目标」并进入自然结局收束时，请在正文最末尾单独附带如下静默 JSON 标签（服务端会自动静默拦截，不会显示在聊天内容中）：\n");
+            pureSb.append("<rpg_state>\n");
+            pureSb.append("{\"endingReached\":true,\"endingTitle\":\"4-16字简短结局名\"}\n");
+            pureSb.append("</rpg_state>\n");
+            pureSb.append("约束：endingTitle 请简洁凝练（4–16 字，如“星辉下的告白”“错过的午夜钟声”），且标签内必须是严格合法的 JSON 对象。");
+            return pureSb.toString();
         }
         List<String> statKeys = new ArrayList<>();
         if (rpgSchema.getStats() != null) {
@@ -409,16 +417,17 @@ public class ContextOrchestratorService {
         String allowedKeysText = statKeys.isEmpty() ? "无" : String.join(", ", statKeys);
 
         StringBuilder sb = new StringBuilder();
-        sb.append("【RPG 状态协议指令】\n");
-        sb.append("请在完成全部沉浸式剧情正文后，在回复最末尾单独附带一个 <rpg_state>...</rpg_state> JSON 块，用于汇报本回合的核心数值增减与当前情绪（该标签会被服务端静默拦截，不会展示在聊天气泡中）。\n");
+        sb.append("【RPG 状态与结局判定协议指令】\n");
+        sb.append("请在完成全部沉浸式剧情正文后，在回复最末尾单独附带一个 <rpg_state>...</rpg_state> JSON 块，用于汇报本回合的核心数值增减、当前情绪及可选结局判定（该标签会被服务端静默拦截，不会展示在聊天气泡中）。\n");
         sb.append("输出格式：\n");
         sb.append("<rpg_state>\n");
-        sb.append("{\"stats\":{").append(sampleStat).append("},\"emotion\":\"happy\",\"reason\":\"简要说明本回合变化原因\"}\n");
+        sb.append("{\"stats\":{").append(sampleStat).append("},\"emotion\":\"happy\",\"reason\":\"简要说明本回合变化原因\",\"endingReached\":false}\n");
         sb.append("</rpg_state>\n");
         sb.append("约束：\n");
         sb.append("1. stats 仅填写本回合的整数增减量（正为增、负为减，无变动可省略），仅允许使用以下属性 key：").append(allowedKeysText).append("。\n");
         sb.append("2. emotion 请选择最贴合本回合结尾的情绪标识（推荐：neutral / happy / shy / angry / sad / surprised）。\n");
-        sb.append("3. <rpg_state> 内部必须是严格合法的 JSON 对象，切勿在标签内附带注释或多余文字。");
+        sb.append("3. endingReached 为可选布尔值（默认 false）：当且仅当你判定本分支已明确达成或彻底未能达成「本局小目标」并进入自然收束结局时，设为 true 并同时填写 4–16 字的简短 endingTitle（如\"星辉下的告白\"、\"错过的午夜钟声\"）；普通推进回合请设为 false 或省略。\n");
+        sb.append("4. <rpg_state> 内部必须是严格合法的 JSON 对象，切勿在标签内附带注释或多余文字。");
         return sb.toString();
     }
 

@@ -18,6 +18,8 @@ public class RpgStateDelta {
     private List<RpgStatChange> statChanges = new ArrayList<>();
     private List<RpgUnlockedMilestone> newlyUnlockedMilestones = new ArrayList<>();
     private List<String> deactivatedRuleIds = new ArrayList<>();
+    private boolean endingReached;
+    private String endingTitle;
 
     public boolean isApplied() {
         return applied;
@@ -99,5 +101,21 @@ public class RpgStateDelta {
 
     public void setDeactivatedRuleIds(List<String> deactivatedRuleIds) {
         this.deactivatedRuleIds = deactivatedRuleIds != null ? new ArrayList<>(deactivatedRuleIds) : new ArrayList<>();
+    }
+
+    public boolean isEndingReached() {
+        return endingReached;
+    }
+
+    public void setEndingReached(boolean endingReached) {
+        this.endingReached = endingReached;
+    }
+
+    public String getEndingTitle() {
+        return endingTitle;
+    }
+
+    public void setEndingTitle(String endingTitle) {
+        this.endingTitle = endingTitle;
     }
 }

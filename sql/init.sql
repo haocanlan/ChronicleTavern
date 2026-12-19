@@ -138,6 +138,8 @@ CREATE TABLE IF NOT EXISTS `chat_message_node` (
   `model_name` VARCHAR(128) DEFAULT NULL COMMENT '生成所用模型标识',
   `rpg_state_snapshot_json` JSON DEFAULT NULL COMMENT '该节点 RPG 状态快照 JSON',
   `rpg_state_delta_json` JSON DEFAULT NULL COMMENT '本回合变更与触发日志 JSON',
+  `ending_reached` TINYINT(1) NOT NULL DEFAULT 0 COMMENT '是否达成或触发剧情结局（0否 1是）',
+  `ending_title` VARCHAR(128) DEFAULT NULL COMMENT '触发的简短结局名称',
   `sibling_order` INT NOT NULL DEFAULT 0 COMMENT '同级排序号',
   `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),

@@ -42,7 +42,12 @@ public class LlmGatewayRouter implements LlmGateway {
     }
 
     @Override
-    public String polishStoryReport(ModelConfig config, LlmStoryPolishRequest request) {
-        return openAiCompatibleLlmProvider.polishStoryReport(config, request);
+    public String generateStoryRecapRaw(ModelConfig config, LlmStoryRecapRequest request) {
+        return openAiCompatibleLlmProvider.generateStoryRecapRaw(config, request);
+    }
+
+    @Override
+    public String generateChatSuggestionsRaw(ModelConfig config, LlmChatSuggestionsRequest request) {
+        return openAiCompatibleLlmProvider.generateChatSuggestionsRaw(config, request);
     }
 }

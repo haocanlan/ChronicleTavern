@@ -52,11 +52,30 @@ public class RpgStateEngineService {
         this.objectMapper = objectMapper;
     }
 
+    public record EndingSignal(boolean reached, String title) {
+        public static EndingSignal none() {
+            return new EndingSignal(false, null);
+        }
+    }
+
     public record StateTransitionResult(
             RpgStateSnapshot snapshot,
             RpgStateDelta delta,
             List<RpgUnlockedMilestone> activeMilestones
     ) {
+    }
+
+    public EndingSignal extractEndingSignal(Map<String, Object> rawDeltaMap) {
+        if (rawDeltaMap == null || rawDeltaMap.isEmpty()) {
+            return EndingSignal.none();
+        }
+        boolean reached = extractBooleanField(rawDeltaMap, "endingReached", "ending_reached", "isEnding", "reachedEnding");
+        if (!reached) {
+            return EndingSignal.none();
+        }
+        String rawTitle = extractStringField(rawDeltaMap, "endingTitle", "ending_title", "endingName", "ending");
+        String cleanedTitle = normalizeEndingTitle(rawTitle);
+        return new EndingSignal(true, cleanedTitle != null ? cleanedTitle : "本线结局达成");
     }
 
     public RpgSchemaConfig parseEnabledSchema(String rpgSchemaJson) {
@@ -221,12 +240,16 @@ public class RpgStateEngineService {
         next.setEmotion(nextEmotion);
         delta.setEmotion(nextEmotion);
 
-        // 3. Extract change reason
+        // 3. Extract change reason & optional ending signal
         String reason = extractStringField(rawDeltaMap, "reason", "changeReason", "summary");
         if (reason != null && reason.length() > 200) {
             reason = reason.substring(0, 200);
         }
         delta.setReason(reason);
+
+        EndingSignal endingSignal = extractEndingSignal(rawDeltaMap);
+        delta.setEndingReached(endingSignal.reached());
+        delta.setEndingTitle(endingSignal.title());
 
         // 4. Re-evaluate trigger rules & milestones (STAT_COMPARE only)
         Set<String> prevUnlocked = new LinkedHashSet<>(normalizeUniqueList(base.getUnlockedRuleIds()));
@@ -559,6 +582,47 @@ public class RpgStateEngineService {
             }
         }
         return null;
+    }
+
+    private boolean extractBooleanField(Map<String, Object> raw, String... aliases) {
+        for (String alias : aliases) {
+            Object val = raw.get(alias);
+            if (val == null) {
+                continue;
+            }
+            if (val instanceof Boolean b) {
+                return b;
+            }
+            if (val instanceof Number n) {
+                return n.intValue() == 1;
+            }
+            if (val instanceof String s) {
+                String trimmed = s.trim().toLowerCase(Locale.ROOT);
+                if ("true".equals(trimmed) || "1".equals(trimmed) || "yes".equals(trimmed)) {
+                    return true;
+                }
+                if ("false".equals(trimmed) || "0".equals(trimmed) || "no".equals(trimmed)) {
+                    return false;
+                }
+            }
+        }
+        return false;
+    }
+
+    private String normalizeEndingTitle(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String cleaned = raw.trim();
+        if ((cleaned.startsWith("《") && cleaned.endsWith("》"))
+                || (cleaned.startsWith("「") && cleaned.endsWith("」"))
+                || (cleaned.startsWith("\"") && cleaned.endsWith("\""))) {
+            cleaned = cleaned.substring(1, cleaned.length() - 1).trim();
+        }
+        if (cleaned.isEmpty()) {
+            return null;
+        }
+        return cleaned.length() > 128 ? cleaned.substring(0, 128) : cleaned;
     }
 
     public String normalizeEmotion(String rawEmotion, String fallback) {

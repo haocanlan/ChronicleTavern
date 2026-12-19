@@ -425,45 +425,147 @@ public class OpenAiCompatibleLlmProvider {
         return invokeCompletion(config, messages, true, "调用上游模型扩写世界观设定失败");
     }
 
-    public String polishStoryReport(ModelConfig config, LlmStoryPolishRequest request) {
+    public String generateStoryRecapRaw(ModelConfig config, LlmStoryRecapRequest request) {
         String title = request != null && request.sessionTitle() != null && !request.sessionTitle().isBlank()
                 ? request.sessionTitle().trim()
-                : "编年史酒馆剧情战报";
+                : "编年史酒馆短剧本";
         String charName = request != null && request.characterName() != null && !request.characterName().isBlank()
                 ? request.characterName().trim()
                 : "酒馆角色";
         String playerName = request != null && request.playerName() != null && !request.playerName().isBlank()
                 ? request.playerName().trim()
                 : "旅人";
-        String rawMarkdown = request != null && request.rawMarkdown() != null ? request.rawMarkdown() : "";
-        List<String> milestones = request != null && request.unlockedMilestoneTitles() != null
-                ? request.unlockedMilestoneTitles()
+        String storyGoal = request != null && request.storyGoal() != null ? request.storyGoal().trim() : "";
+        boolean endingReached = request != null && request.endingReached();
+        String endingTitle = request != null && request.endingTitle() != null ? request.endingTitle().trim() : "";
+        int turnCount = request != null ? request.turnCount() : 0;
+        String finalEmotion = request != null && request.finalEmotion() != null ? request.finalEmotion().trim() : "";
+        List<String> statSummaryLines = request != null && request.statSummaryLines() != null
+                ? request.statSummaryLines()
                 : List.of();
+        List<String> milestones = request != null && request.unlockedMilestones() != null
+                ? request.unlockedMilestones()
+                : List.of();
+        String transcript = request != null && request.transcript() != null ? request.transcript() : "";
 
-        String systemPrompt = "你是 ChronicleTavern（编年史酒馆）的轻小说编纂与战报润色师。"
-                + "请将给定的角色扮演对话主线整理为排版优美、具有轻小说质感的 Markdown 剧情战报。"
-                + "硬性要求：\n"
-                + "1. 完整保留每一轮关键对话内容、RPG 数值结果与所有已解锁里程碑，不得捏造未发生的剧情或删改核心台词；\n"
-                + "2. 为故事合理划分章节并补充富有文学感的章节标题（如 `## 第一章 · ...`）；\n"
-                + "3. 在关键场景切换处补充简洁雅致的过渡旁白（使用斜体或引用块），增强叙事连贯性；\n"
-                + "4. 直接输出规范 Markdown 正文，不要在最外层包裹 ```markdown 代码块。";
+        String systemPrompt = "你是 ChronicleTavern（编年史酒馆）的短剧本剧场编剧。"
+                + "请根据当前分支从开局到目标节点的对话记录与数值状态，提炼一份简洁、高级、富有剧场余韵的「本局剧情结局小结」。\n"
+                + "必须严格输出单个合法 JSON 对象，字段结构如下：\n"
+                + "{\n"
+                + "  \"title\": \"本局小结标题（6～18 字，凝练有画面感，若已有结局名请自然融合或直接沿用）\",\n"
+                + "  \"endingStatus\": \"ACHIEVED | FAILED | IN_PROGRESS\",\n"
+                + "  \"endingLabel\": \"达成结局 | 未达目标 | 剧情进行中\",\n"
+                + "  \"summary\": \"核心历程回顾（2～4 句，约 80～180 字，忠实概括开端、转折与当下结局定格，不捏造未发生情节）\",\n"
+                + "  \"keyChoices\": [\n"
+                + "    \"关键抉择 1（15～35 字，点出玩家的选择及其后果）\",\n"
+                + "    \"关键抉择 2（15～35 字）\"\n"
+                + "  ],\n"
+                + "  \"epilogue\": \"一句克制且富有余韵的剧场尾声或角色定格侧写（20～60 字）\"\n"
+                + "}\n"
+                + "硬性约束：\n"
+                + "1. keyChoices 提炼 2～4 条最关键的互动抉择（若对话轮数很少，至少提炼 1 条）。\n"
+                + "2. 所有事实必须严格忠实于给定对话记录与数值，不得编造未出现的人物或剧情。\n"
+                + "3. 只返回合法 JSON 对象，不要附加额外说明文字或 Markdown 围栏。";
 
         StringBuilder userPrompt = new StringBuilder();
-        userPrompt.append("战报标题：").append(title).append("\n");
-        userPrompt.append("登场角色：").append(charName).append("、").append(playerName).append("\n");
-        if (!milestones.isEmpty()) {
-            userPrompt.append("本线已解锁里程碑（务必保留并高亮呈现）：").append(String.join("；", milestones)).append("\n");
+        userPrompt.append("会话标题：").append(title).append("\n");
+        userPrompt.append("登场角色：").append(charName).append("，玩家身份：").append(playerName).append("\n");
+        userPrompt.append("当前分支对话轮数：").append(turnCount).append(" 轮\n");
+        if (!storyGoal.isEmpty()) {
+            userPrompt.append("本局小目标：").append(storyGoal).append("\n");
         }
-        userPrompt.append("\n以下为原始主线 Markdown 战报草稿，请进行轻小说化章节编排与过渡旁白润色：\n\n");
-        userPrompt.append(rawMarkdown);
+        if (endingReached) {
+            userPrompt.append("流式结局判定：已触发结局");
+            if (!endingTitle.isEmpty()) {
+                userPrompt.append("（结局名：《").append(endingTitle).append("》）");
+            }
+            userPrompt.append("\n");
+        } else {
+            userPrompt.append("流式结局判定：尚未正式触发结局（请基于当前进展给出阶段小结，如明显已达目标或失败可据实判断 endingStatus）\n");
+        }
+        if (!finalEmotion.isEmpty()) {
+            userPrompt.append("当前情绪：").append(finalEmotion).append("\n");
+        }
+        if (!statSummaryLines.isEmpty()) {
+            userPrompt.append("核心数值变化：").append(String.join("；", statSummaryLines)).append("\n");
+        }
+        if (!milestones.isEmpty()) {
+            userPrompt.append("已解锁里程碑：").append(String.join("、", milestones)).append("\n");
+        }
+        userPrompt.append("\n以下为当前分支线性剧情记录：\n");
+        userPrompt.append(transcript);
+        userPrompt.append("\n\n请输出结构化 JSON 本局小结。");
 
         List<Map<String, String>> messages = List.of(
                 Map.of("role", "system", "content", systemPrompt),
                 Map.of("role", "user", "content", userPrompt.toString())
         );
 
-        String raw = invokeCompletion(config, messages, false, "调用上游模型润色战报失败");
-        return stripMarkdownFences(raw);
+        return invokeCompletion(config, messages, true, "调用上游模型生成本局小结失败");
+    }
+
+    public String generateChatSuggestionsRaw(ModelConfig config, LlmChatSuggestionsRequest request) {
+        String charName = request != null && request.characterName() != null && !request.characterName().isBlank()
+                ? request.characterName().trim()
+                : "酒馆角色";
+        String charDesc = request != null && request.characterDescription() != null ? request.characterDescription().trim() : "";
+        String charPersonality = request != null && request.characterPersonality() != null ? request.characterPersonality().trim() : "";
+        String scenario = request != null && request.scenario() != null ? request.scenario().trim() : "";
+        String storyGoal = request != null && request.storyGoal() != null ? request.storyGoal().trim() : "";
+        String playerName = request != null && request.playerName() != null && !request.playerName().isBlank()
+                ? request.playerName().trim()
+                : "旅人";
+        String playerDesc = request != null && request.playerDescription() != null ? request.playerDescription().trim() : "";
+        String rpgStateSummary = request != null && request.rpgStateSummary() != null ? request.rpgStateSummary().trim() : "";
+        String recentTranscript = request != null && request.recentTranscript() != null ? request.recentTranscript() : "";
+
+        String systemPrompt = "你是 ChronicleTavern（编年史酒馆）的互动台词灵感助手。"
+                + "玩家当前不知道下一句该怎么回复，请结合角色设定、本局小目标与最近对话，以玩家的第一人称口吻，即时构思 3 条截然不同倾向的简短回复建议，帮助玩家快速破冰且不抢戏。\n"
+                + "必须严格输出单个合法 JSON 对象，字段结构如下：\n"
+                + "{\n"
+                + "  \"suggestions\": [\n"
+                + "    {\"tone\": \"advance\", \"label\": \"推进剧情\", \"text\": \"12～28字的玩家下一句台词或简短行动+对白\"},\n"
+                + "    {\"tone\": \"gentle\", \"label\": \"温和试探\", \"text\": \"12～28字的玩家下一句台词或简短行动+对白\"},\n"
+                + "    {\"tone\": \"twist\", \"label\": \"制造转折\", \"text\": \"12～28字的玩家下一句台词或简短行动+对白\"}\n"
+                + "  ]\n"
+                + "}\n"
+                + "硬性约束：\n"
+                + "1. 必须恰好输出 3 条建议，依次对应 tone = advance（推进剧情）、gentle（温和试探）、twist（制造转折）。\n"
+                + "2. 每条 text 必须是玩家可以直接发送的自然中文口语/短动作（10～32 字），不要写元说明或第三人称建议（例如不要写“你可以问她…”），而是直接写出玩家要说的话。\n"
+                + "3. 紧扣当前对话语境与「本局小目标」，三条建议风格差异鲜明。\n"
+                + "4. 仅输出合法 JSON 对象，不要附加额外说明文字。";
+
+        StringBuilder userPrompt = new StringBuilder();
+        userPrompt.append("角色名称：").append(charName).append("\n");
+        if (!charDesc.isEmpty()) {
+            userPrompt.append("角色简介：").append(charDesc).append("\n");
+        }
+        if (!charPersonality.isEmpty()) {
+            userPrompt.append("性格设定：").append(charPersonality).append("\n");
+        }
+        if (!scenario.isEmpty()) {
+            userPrompt.append("场景背景：").append(scenario).append("\n");
+        }
+        if (!storyGoal.isEmpty()) {
+            userPrompt.append("本局小目标：").append(storyGoal).append("\n");
+        }
+        userPrompt.append("玩家人设：").append(playerName);
+        if (!playerDesc.isEmpty()) {
+            userPrompt.append("（").append(playerDesc).append("）");
+        }
+        userPrompt.append("\n");
+        if (!rpgStateSummary.isEmpty()) {
+            userPrompt.append("当前状态：").append(rpgStateSummary).append("\n");
+        }
+        userPrompt.append("\n近期对话记录：\n").append(recentTranscript);
+        userPrompt.append("\n\n请以玩家口吻输出 3 条不同倾向的短建议 JSON。");
+
+        List<Map<String, String>> messages = List.of(
+                Map.of("role", "system", "content", systemPrompt),
+                Map.of("role", "user", "content", userPrompt.toString())
+        );
+
+        return invokeCompletion(config, messages, true, "调用上游模型生成对话灵感建议失败");
     }
 
     private String buildWorkshopGenerateSystemPrompt(String templateKey, RpgTemplatePreset template) {

@@ -7,8 +7,9 @@ import com.chronicle.tavern.config.TavernProperties;
 import com.chronicle.tavern.dto.*;
 import com.chronicle.tavern.entity.*;
 import com.chronicle.tavern.mapper.*;
+import com.chronicle.tavern.service.gateway.LlmChatSuggestionsRequest;
 import com.chronicle.tavern.service.gateway.LlmGateway;
-import com.chronicle.tavern.service.gateway.LlmStoryPolishRequest;
+import com.chronicle.tavern.service.gateway.LlmStoryRecapRequest;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -18,7 +19,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
@@ -36,8 +36,8 @@ public class ChatService {
 
     private static final int MIN_CONTEXT_BUDGET = 256;
     private static final int MAX_CONTEXT_BUDGET = 32768;
+    private static final int SUGGESTION_RECENT_TURNS = 8;
 
-    private static final DateTimeFormatter EXPORT_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
     private static final TypeReference<List<String>> STRING_LIST_TYPE = new TypeReference<>() {};
 
     private final ChatSessionMapper chatSessionMapper;
@@ -53,6 +53,7 @@ public class ChatService {
     private final RpgStateEngineService rpgStateEngineService;
     private final ChatStreamRegistry chatStreamRegistry;
     private final LlmGateway llmGateway;
+    private final WorkshopJsonParser workshopJsonParser;
     private final TavernProperties properties;
     private final ObjectMapper objectMapper;
 
@@ -70,6 +71,7 @@ public class ChatService {
             RpgStateEngineService rpgStateEngineService,
             ChatStreamRegistry chatStreamRegistry,
             LlmGateway llmGateway,
+            WorkshopJsonParser workshopJsonParser,
             TavernProperties properties,
             ObjectMapper objectMapper
     ) {
@@ -86,6 +88,7 @@ public class ChatService {
         this.rpgStateEngineService = rpgStateEngineService;
         this.chatStreamRegistry = chatStreamRegistry;
         this.llmGateway = llmGateway;
+        this.workshopJsonParser = workshopJsonParser;
         this.properties = properties;
         this.objectMapper = objectMapper;
     }
@@ -195,6 +198,8 @@ public class ChatService {
         rootNode.setModelName(null);
         rootNode.setRpgStateSnapshotJson(initialRpgSnapshotJson);
         rootNode.setRpgStateDeltaJson(null);
+        rootNode.setEndingReached(false);
+        rootNode.setEndingTitle(null);
         rootNode.setSiblingOrder(0);
         chatMessageNodeMapper.insert(rootNode);
 
@@ -334,6 +339,8 @@ public class ChatService {
         userNode.setModelName(null);
         userNode.setRpgStateSnapshotJson(inheritedRpgSnapshot);
         userNode.setRpgStateDeltaJson(null);
+        userNode.setEndingReached(false);
+        userNode.setEndingTitle(null);
         userNode.setSiblingOrder(userSiblingOrder);
         chatMessageNodeMapper.insert(userNode);
 
@@ -547,6 +554,8 @@ public class ChatService {
         forkedUserNode.setModelName(null);
         forkedUserNode.setRpgStateSnapshotJson(inheritedRpgSnapshot);
         forkedUserNode.setRpgStateDeltaJson(null);
+        forkedUserNode.setEndingReached(false);
+        forkedUserNode.setEndingTitle(null);
         forkedUserNode.setSiblingOrder(siblingOrder);
         chatMessageNodeMapper.insert(forkedUserNode);
 
@@ -644,6 +653,8 @@ public class ChatService {
         forked.setModelName(targetNode.getModelName());
         forked.setRpgStateSnapshotJson(targetNode.getRpgStateSnapshotJson());
         forked.setRpgStateDeltaJson(targetNode.getRpgStateDeltaJson());
+        forked.setEndingReached(Boolean.TRUE.equals(targetNode.getEndingReached()));
+        forked.setEndingTitle(targetNode.getEndingTitle());
         forked.setSiblingOrder(siblingOrder);
         chatMessageNodeMapper.insert(forked);
 
@@ -667,7 +678,9 @@ public class ChatService {
             String modelName,
             String rpgStateSnapshotJson,
             String rpgStateDeltaJson,
-            String branchLabel
+            String branchLabel,
+            boolean endingReached,
+            String endingTitle
     ) {
         int siblingOrder = nextSiblingOrderFromDb(sessionId, parentUserNodeId);
         ChatMessageNode assistantNode = new ChatMessageNode();
@@ -681,6 +694,8 @@ public class ChatService {
         assistantNode.setModelName(modelName);
         assistantNode.setRpgStateSnapshotJson(rpgStateSnapshotJson);
         assistantNode.setRpgStateDeltaJson(rpgStateDeltaJson);
+        assistantNode.setEndingReached(endingReached);
+        assistantNode.setEndingTitle(endingReached ? normalizeOptionalLabel(endingTitle) : null);
         assistantNode.setSiblingOrder(siblingOrder);
         chatMessageNodeMapper.insert(assistantNode);
 
@@ -776,6 +791,8 @@ public class ChatService {
                     node.getModelName(),
                     parseJsonOrNull(node.getRpgStateSnapshotJson()),
                     parseJsonOrNull(node.getRpgStateDeltaJson()),
+                    Boolean.TRUE.equals(node.getEndingReached()),
+                    node.getEndingTitle(),
                     node.getSiblingOrder() != null ? node.getSiblingOrder() : 0,
                     siblingIdx,
                     Math.max(1, siblingIds.size()),
@@ -990,12 +1007,197 @@ public class ChatService {
         );
     }
 
-    public ExportMarkdownResponse exportMarkdownReport(
+    public StoryRecapResponse generateStoryRecap(
             Long sessionId,
             Long currentUserId,
-            ExportMarkdownRequest request
+            StoryRecapRequest request
     ) {
-        ChatSession session = requireOwnedSession(sessionId, currentUserId, "无权导出他人的剧情战报");
+        ChatSession session = requireOwnedSession(sessionId, currentUserId, "无权查看他人的本局剧情小结");
+        ModelConfig modelConfig = modelConfigService.requireDefaultOrFallback(currentUserId);
+
+        CharacterCard character = characterCardMapper.selectById(session.getCharacterCardId());
+        UserPersona persona = resolveEffectivePersona(session.getUserPersonaId(), currentUserId);
+        String characterName = character != null && character.getName() != null && !character.getName().isBlank()
+                ? character.getName().trim()
+                : "酒馆角色";
+        String playerName = persona != null && persona.getName() != null && !persona.getName().isBlank()
+                ? persona.getName().trim()
+                : resolveUserDisplayName(currentUserId);
+        String storyGoal = character != null && character.getStoryGoal() != null
+                ? character.getStoryGoal().trim()
+                : "";
+
+        List<ChatMessageNode> allNodes = chatMessageNodeMapper.selectList(
+                new LambdaQueryWrapper<ChatMessageNode>()
+                        .eq(ChatMessageNode::getSessionId, sessionId)
+        );
+
+        Long targetNodeId = session.getCurrentNodeId();
+        if (request != null && request.getTargetNodeId() != null) {
+            boolean exists = allNodes.stream().anyMatch(n -> request.getTargetNodeId().equals(n.getId()));
+            if (!exists) {
+                throw BusinessException.notFound("指定的目标节点不存在或不属于当前会话");
+            }
+            targetNodeId = request.getTargetNodeId();
+        }
+
+        List<ChatMessageNode> linearPath = buildLinearHistory(allNodes, targetNodeId);
+        ChatMessageNode rootNode = linearPath.isEmpty() ? null : linearPath.get(0);
+        ChatMessageNode tailNode = linearPath.isEmpty() ? null : linearPath.get(linearPath.size() - 1);
+        Long resolvedTargetNodeId = tailNode != null ? tailNode.getId() : targetNodeId;
+
+        boolean endingReached = false;
+        String endingTitle = null;
+        for (int i = linearPath.size() - 1; i >= 0; i--) {
+            ChatMessageNode node = linearPath.get(i);
+            if (Boolean.TRUE.equals(node.getEndingReached())) {
+                endingReached = true;
+                endingTitle = normalizeOptionalLabel(node.getEndingTitle());
+                if (endingTitle == null) {
+                    endingTitle = "本线结局达成";
+                }
+                break;
+            }
+        }
+
+        RpgSchemaConfig rpgSchema = character != null
+                ? rpgStateEngineService.parseEnabledSchema(character.getRpgSchemaJson())
+                : null;
+        RpgStateSnapshot initialSnapshot = (rpgSchema != null && rootNode != null)
+                ? rpgStateEngineService.parseOrInitSnapshot(rootNode.getRpgStateSnapshotJson(), rpgSchema)
+                : (rpgSchema != null ? rpgStateEngineService.buildInitialSnapshot(rpgSchema) : null);
+        RpgStateSnapshot finalSnapshot = (rpgSchema != null && tailNode != null)
+                ? rpgStateEngineService.parseOrInitSnapshot(tailNode.getRpgStateSnapshotJson(), rpgSchema)
+                : initialSnapshot;
+
+        List<StoryRecapStatChange> statChanges = buildRecapStatChanges(rpgSchema, initialSnapshot, finalSnapshot);
+        List<String> statSummaryLines = statChanges.stream()
+                .map(sc -> sc.label() + "：" + sc.initialValue() + " → " + sc.finalValue()
+                        + "（" + (sc.delta() >= 0 ? "+" + sc.delta() : sc.delta()) + "）")
+                .toList();
+
+        String finalEmotion = finalSnapshot != null ? finalSnapshot.getEmotion() : null;
+        String finalEmotionLabel = finalEmotion != null ? formatEmotionLabel(finalEmotion) : "";
+
+        List<RpgUnlockedMilestone> finalMilestones = (rpgSchema != null && finalSnapshot != null)
+                ? rpgStateEngineService.resolveActiveMilestones(rpgSchema, finalSnapshot)
+                : List.of();
+        LinkedHashSet<String> milestoneTitles = new LinkedHashSet<>();
+        for (RpgUnlockedMilestone m : finalMilestones) {
+            if (m.milestoneTitle() != null && !m.milestoneTitle().isBlank()) {
+                milestoneTitles.add(m.milestoneTitle().trim());
+            }
+        }
+        for (ChatMessageNode node : linearPath) {
+            JsonNode deltaNode = parseJsonOrNull(node.getRpgStateDeltaJson());
+            if (deltaNode != null && deltaNode.has("newlyUnlockedMilestones") && deltaNode.get("newlyUnlockedMilestones").isArray()) {
+                for (JsonNode ms : deltaNode.get("newlyUnlockedMilestones")) {
+                    String msTitle = ms.path("milestoneTitle").asText("").trim();
+                    if (!msTitle.isBlank()) {
+                        milestoneTitles.add(msTitle);
+                    }
+                }
+            }
+        }
+        List<String> unlockedMilestones = new ArrayList<>(milestoneTitles);
+
+        int turnCount = countTurnsInLinearPath(linearPath);
+        String transcript = buildLinearTranscript(linearPath, characterName, playerName, 24, 520);
+
+        String rawJson = llmGateway.generateStoryRecapRaw(
+                modelConfig,
+                new LlmStoryRecapRequest(
+                        session.getTitle(),
+                        characterName,
+                        playerName,
+                        storyGoal,
+                        endingReached,
+                        endingTitle,
+                        turnCount,
+                        finalEmotionLabel,
+                        statSummaryLines,
+                        unlockedMilestones,
+                        transcript
+                )
+        );
+
+        JsonNode parsed = workshopJsonParser.parseObject(rawJson).root();
+
+        String recapTitle = readNonBlankText(parsed, "title", "recapTitle", "heading");
+        if (recapTitle == null) {
+            recapTitle = endingTitle != null ? endingTitle : session.getTitle() + " · 剧情小结";
+        }
+
+        String endingStatus = normalizeEndingStatus(
+                readNonBlankText(parsed, "endingStatus", "status", "outcome"),
+                endingReached
+        );
+        String endingLabel = readNonBlankText(parsed, "endingLabel", "statusLabel");
+        if (endingLabel == null) {
+            endingLabel = switch (endingStatus) {
+                case "ACHIEVED" -> "达成结局";
+                case "FAILED" -> "未达目标";
+                default -> "阶段小结";
+            };
+        }
+
+        String summary = readNonBlankText(parsed, "summary", "recap", "overview");
+        if (summary == null) {
+            summary = "在「" + session.getTitle() + "」的 " + turnCount + " 轮互动中，你与" + characterName + "共同推进了一段独特分支。";
+        }
+
+        List<String> keyChoices = readTextArray(parsed, "keyChoices", "choices", "highlights");
+        if (keyChoices.size() > 4) {
+            keyChoices = keyChoices.subList(0, 4);
+        }
+
+        String epilogue = readNonBlankText(parsed, "epilogue", "closingNote", "closing");
+        if (epilogue == null) {
+            epilogue = endingReached
+                    ? "这一幕暂且落幕，而平行宇宙中仍留有未竟的可能。"
+                    : "故事仍在继续，下一次抉择将改写未来的走向。";
+        }
+
+        String copyText = formatRecapCopyText(
+                recapTitle,
+                endingLabel,
+                endingReached ? endingTitle : null,
+                turnCount,
+                summary,
+                keyChoices,
+                statChanges,
+                unlockedMilestones,
+                epilogue
+        );
+
+        return new StoryRecapResponse(
+                sessionId,
+                resolvedTargetNodeId,
+                recapTitle,
+                endingStatus,
+                endingLabel,
+                endingReached,
+                endingTitle,
+                summary,
+                keyChoices,
+                epilogue,
+                turnCount,
+                finalEmotion,
+                statChanges,
+                unlockedMilestones,
+                modelConfig.getModelName(),
+                copyText
+        );
+    }
+
+    public ChatSuggestionsResponse generateChatSuggestions(
+            Long sessionId,
+            Long currentUserId,
+            ChatSuggestionsRequest request
+    ) {
+        ChatSession session = requireOwnedSession(sessionId, currentUserId, "无权获取他人的对话灵感建议");
+        ModelConfig modelConfig = modelConfigService.requireDefaultOrFallback(currentUserId);
+
         CharacterCard character = characterCardMapper.selectById(session.getCharacterCardId());
         UserPersona persona = resolveEffectivePersona(session.getUserPersonaId(), currentUserId);
         String characterName = character != null && character.getName() != null && !character.getName().isBlank()
@@ -1010,107 +1212,55 @@ public class ChatService {
                         .eq(ChatMessageNode::getSessionId, sessionId)
         );
 
-        Long targetNodeId = session.getCurrentNodeId();
+        Long anchorNodeId = session.getCurrentNodeId();
         if (request != null && request.getTargetNodeId() != null) {
             boolean exists = allNodes.stream().anyMatch(n -> request.getTargetNodeId().equals(n.getId()));
             if (!exists) {
-                throw BusinessException.notFound("指定的导出目标节点不存在或不属于当前会话");
+                throw BusinessException.notFound("指定的目标节点不存在或不属于当前会话");
             }
-            targetNodeId = request.getTargetNodeId();
+            anchorNodeId = request.getTargetNodeId();
         }
 
-        List<ChatMessageNode> linearPath = buildLinearHistory(allNodes, targetNodeId);
+        List<ChatMessageNode> linearPath = buildLinearHistory(allNodes, anchorNodeId);
         ChatMessageNode tailNode = linearPath.isEmpty() ? null : linearPath.get(linearPath.size() - 1);
+        Long resolvedAnchorId = tailNode != null ? tailNode.getId() : anchorNodeId;
 
         RpgSchemaConfig rpgSchema = character != null
                 ? rpgStateEngineService.parseEnabledSchema(character.getRpgSchemaJson())
                 : null;
-        RpgStateSnapshot finalSnapshot = (rpgSchema != null && tailNode != null)
+        RpgStateSnapshot activeSnapshot = (rpgSchema != null && tailNode != null)
                 ? rpgStateEngineService.parseOrInitSnapshot(tailNode.getRpgStateSnapshotJson(), rpgSchema)
                 : null;
-        List<RpgUnlockedMilestone> finalMilestones = (rpgSchema != null && finalSnapshot != null)
-                ? rpgStateEngineService.resolveActiveMilestones(rpgSchema, finalSnapshot)
-                : List.of();
 
-        // Collect all unique milestones unlocked along this timeline (both currently active & historical ONCE unlocks)
-        LinkedHashMap<String, RpgUnlockedMilestone> milestoneByRuleId = new LinkedHashMap<>();
-        for (RpgUnlockedMilestone m : finalMilestones) {
-            milestoneByRuleId.put(m.ruleId(), m);
-        }
-        for (ChatMessageNode node : linearPath) {
-            JsonNode deltaNode = parseJsonOrNull(node.getRpgStateDeltaJson());
-            if (deltaNode != null && deltaNode.has("newlyUnlockedMilestones") && deltaNode.get("newlyUnlockedMilestones").isArray()) {
-                for (JsonNode ms : deltaNode.get("newlyUnlockedMilestones")) {
-                    String ruleId = ms.path("ruleId").asText("");
-                    if (!ruleId.isBlank() && !milestoneByRuleId.containsKey(ruleId)) {
-                        milestoneByRuleId.put(ruleId, new RpgUnlockedMilestone(
-                                ruleId,
-                                ms.path("name").asText(""),
-                                ms.path("milestoneTitle").asText(ruleId),
-                                ms.path("triggerMode").asText("ONCE"),
-                                ms.path("hiddenPersonaInjection").asText("")
-                        ));
-                    }
-                }
-            }
-        }
-        List<RpgUnlockedMilestone> timelineMilestones = new ArrayList<>(milestoneByRuleId.values());
+        String rpgSummary = buildCompactRpgStateSummary(rpgSchema, activeSnapshot);
+        String recentTranscript = buildLinearTranscript(linearPath, characterName, playerName, SUGGESTION_RECENT_TURNS, 360);
 
-        int turnCount = countTurnsInLinearPath(linearPath);
-        boolean includeRpgSummary = request == null || !Boolean.FALSE.equals(request.getIncludeRpgSummary());
-        String rawMarkdown = renderChronicleMarkdown(
-                session,
-                characterName,
-                playerName,
-                linearPath,
-                tailNode,
-                rpgSchema,
-                finalSnapshot,
-                timelineMilestones,
-                turnCount,
-                includeRpgSummary
+        String rawJson = llmGateway.generateChatSuggestionsRaw(
+                modelConfig,
+                new LlmChatSuggestionsRequest(
+                        characterName,
+                        character != null ? character.getDescription() : null,
+                        character != null ? character.getPersonality() : null,
+                        character != null ? character.getScenario() : null,
+                        character != null ? character.getStoryGoal() : null,
+                        playerName,
+                        persona != null ? persona.getDescription() : null,
+                        rpgSummary,
+                        recentTranscript
+                )
         );
 
-        boolean polishWithAi = request != null && Boolean.TRUE.equals(request.getPolishWithAi());
-        String finalMarkdown = rawMarkdown;
-        String usedModelName = null;
-
-        if (polishWithAi) {
-            ModelConfig modelConfig = modelConfigService.requireDefaultOrFallback(currentUserId);
-            usedModelName = modelConfig.getModelName();
-            List<String> milestoneTitles = timelineMilestones.stream()
-                    .map(RpgUnlockedMilestone::milestoneTitle)
-                    .filter(t -> t != null && !t.isBlank())
-                    .toList();
-            String polished = llmGateway.polishStoryReport(
-                    modelConfig,
-                    new LlmStoryPolishRequest(
-                            session.getTitle(),
-                            characterName,
-                            playerName,
-                            rawMarkdown,
-                            milestoneTitles,
-                            turnCount
-                    )
-            );
-            if (polished != null && !polished.isBlank()) {
-                finalMarkdown = polished.trim() + "\n";
-            }
+        JsonNode parsed = workshopJsonParser.parseObject(rawJson).root();
+        List<ChatSuggestionItem> suggestions = parseChatSuggestions(parsed);
+        if (suggestions.isEmpty()) {
+            throw new BusinessException(HttpStatus.BAD_GATEWAY, "模型未返回有效的对话建议，请重试");
         }
 
-        String safeTitle = session.getTitle() != null && !session.getTitle().isBlank()
-                ? session.getTitle().trim().replaceAll("[\\\\/:*?\"<>|]", "_")
-                : "chronicle-story";
-        String filename = safeTitle + (polishWithAi ? "-轻小说润色战报.md" : "-剧情战报.md");
-
-        return new ExportMarkdownResponse(
-                filename,
-                finalMarkdown,
-                polishWithAi,
-                usedModelName,
-                linearPath.size(),
-                turnCount,
-                timelineMilestones.size()
+        return new ChatSuggestionsResponse(
+                sessionId,
+                resolvedAnchorId,
+                modelConfig.getModelName(),
+                suggestions
         );
     }
 
@@ -1482,6 +1632,8 @@ public class ChatService {
                 node.getModelName(),
                 parseJsonOrNull(node.getRpgStateSnapshotJson()),
                 parseJsonOrNull(node.getRpgStateDeltaJson()),
+                Boolean.TRUE.equals(node.getEndingReached()),
+                node.getEndingTitle(),
                 node.getSiblingOrder() != null ? node.getSiblingOrder() : 0,
                 siblingIndex,
                 Math.max(1, siblingIds.size()),
@@ -1570,142 +1722,270 @@ public class ChatService {
         return Math.max(userCount, assistantAfterRoot);
     }
 
-    private String renderChronicleMarkdown(
-            ChatSession session,
-            String characterName,
-            String playerName,
-            List<ChatMessageNode> linearPath,
-            ChatMessageNode tailNode,
+    private List<StoryRecapStatChange> buildRecapStatChanges(
             RpgSchemaConfig rpgSchema,
-            RpgStateSnapshot finalSnapshot,
-            List<RpgUnlockedMilestone> timelineMilestones,
-            int turnCount,
-            boolean includeRpgSummary
+            RpgStateSnapshot initialSnapshot,
+            RpgStateSnapshot finalSnapshot
     ) {
-        StringBuilder md = new StringBuilder();
-        md.append("# 《").append(session.getTitle()).append("》—— 编年史酒馆剧情战报\n\n");
-
-        StringBuilder meta = new StringBuilder();
-        meta.append("> **登场角色**：").append(characterName);
-        meta.append("  |  **玩家身份**：").append(playerName);
-        if (tailNode != null) {
-            meta.append("  |  **终点节点**：`#").append(tailNode.getId()).append("`");
-            if (tailNode.getBranchLabel() != null && !tailNode.getBranchLabel().isBlank()) {
-                meta.append("（").append(tailNode.getBranchLabel().trim()).append("）");
-            }
+        if (rpgSchema == null || !rpgSchema.isEnabled() || rpgSchema.getStats() == null || rpgSchema.getStats().isEmpty()) {
+            return List.of();
         }
-        meta.append("  |  **对话回合**：").append(turnCount).append(" 轮");
-        meta.append("  |  **导出时间**：").append(LocalDateTime.now().format(EXPORT_TIME_FORMATTER));
-        md.append(meta).append("\n\n---\n\n");
+        Map<String, Integer> initStats = initialSnapshot != null && initialSnapshot.getStats() != null
+                ? initialSnapshot.getStats()
+                : Collections.emptyMap();
+        Map<String, Integer> endStats = finalSnapshot != null && finalSnapshot.getStats() != null
+                ? finalSnapshot.getStats()
+                : Collections.emptyMap();
 
-        if (includeRpgSummary && rpgSchema != null && rpgSchema.isEnabled() && finalSnapshot != null) {
-            md.append("## 📜 命运档案（当前分支最终 RPG 状态）\n\n");
-            md.append("- **当前情绪**：`").append(formatEmotionLabel(finalSnapshot.getEmotion())).append("`\n");
-            if (rpgSchema.getStats() != null && !rpgSchema.getStats().isEmpty()) {
-                List<String> statParts = new ArrayList<>();
-                Map<String, Integer> stats = finalSnapshot.getStats() != null ? finalSnapshot.getStats() : Collections.emptyMap();
-                for (RpgStatDefinition def : rpgSchema.getStats()) {
-                    if (def == null || def.getKey() == null) continue;
-                    int val = stats.getOrDefault(def.getKey(), def.getInitialValue());
-                    statParts.add(def.getLabel() + " `" + val + "/" + def.getMaxValue() + "`");
-                }
-                if (!statParts.isEmpty()) {
-                    md.append("- **核心属性**：").append(String.join(" · ", statParts)).append("\n");
-                }
-            }
-            md.append("\n");
-        }
-
-        if (!timelineMilestones.isEmpty()) {
-            md.append("## 🏆 已解锁命运里程碑\n\n");
-            for (RpgUnlockedMilestone ms : timelineMilestones) {
-                String mode = "ONCE".equalsIgnoreCase(ms.triggerMode()) ? "永久解锁" : "动态生效";
-                md.append("- **").append(ms.milestoneTitle()).append("**（").append(mode).append("）");
-                if (ms.name() != null && !ms.name().isBlank()) {
-                    md.append(" —— *").append(ms.name()).append("*");
-                }
-                md.append("\n");
-            }
-            md.append("\n---\n\n");
-        } else if (includeRpgSummary && rpgSchema != null && rpgSchema.isEnabled()) {
-            md.append("---\n\n");
-        }
-
-        md.append("## 📖 剧情正篇\n\n");
-        int actNumber = 0;
-        for (int i = 0; i < linearPath.size(); i++) {
-            ChatMessageNode node = linearPath.get(i);
-            String labelSuffix = (node.getBranchLabel() != null && !node.getBranchLabel().isBlank())
-                    ? " · " + node.getBranchLabel().trim()
-                    : "";
-
-            if (i == 0 && ROLE_ASSISTANT.equalsIgnoreCase(node.getRole())) {
-                md.append("### 序幕 · 初遇").append(labelSuffix).append("\n\n");
-                md.append("**").append(characterName).append("**：\n\n");
-                md.append(node.getContent() != null ? node.getContent().trim() : "").append("\n\n");
+        List<StoryRecapStatChange> result = new ArrayList<>();
+        for (RpgStatDefinition def : rpgSchema.getStats()) {
+            if (def == null || def.getKey() == null || def.getKey().isBlank()) {
                 continue;
             }
-
-            if (ROLE_USER.equalsIgnoreCase(node.getRole())) {
-                actNumber++;
-                md.append("### 第 ").append(actNumber).append(" 幕").append(labelSuffix).append("\n\n");
-                md.append("**").append(playerName).append("**：\n\n");
-                md.append(node.getContent() != null ? node.getContent().trim() : "").append("\n\n");
-            } else {
-                if (actNumber == 0) {
-                    actNumber++;
-                    md.append("### 第 ").append(actNumber).append(" 幕").append(labelSuffix).append("\n\n");
-                } else if (!labelSuffix.isEmpty()) {
-                    md.append("> *分支标记：").append(node.getBranchLabel().trim()).append("*\n\n");
-                }
-                md.append("**").append(characterName).append("**");
-                if (STATUS_INTERRUPTED.equalsIgnoreCase(node.getStatus())) {
-                    md.append(" *(已中断)*");
-                }
-                md.append("：\n\n");
-                md.append(node.getContent() != null ? node.getContent().trim() : "").append("\n\n");
-
-                if (includeRpgSummary) {
-                    String deltaSummary = formatDeltaMarkdownLine(parseJsonOrNull(node.getRpgStateDeltaJson()));
-                    if (!deltaSummary.isEmpty()) {
-                        md.append("> ").append(deltaSummary).append("\n\n");
-                    }
-                }
-            }
+            String key = def.getKey().trim();
+            String label = def.getLabel() != null && !def.getLabel().isBlank() ? def.getLabel().trim() : key;
+            int initVal = initStats.getOrDefault(key, def.getInitialValue());
+            int endVal = endStats.getOrDefault(key, initVal);
+            result.add(new StoryRecapStatChange(
+                    key,
+                    label,
+                    initVal,
+                    endVal,
+                    endVal - initVal,
+                    def.getMinValue(),
+                    def.getMaxValue()
+            ));
         }
-
-        return md.toString().trim() + "\n";
+        return result;
     }
 
-    private String formatDeltaMarkdownLine(JsonNode delta) {
-        if (delta == null || !delta.path("applied").asBoolean(false)) {
+    private String buildCompactRpgStateSummary(RpgSchemaConfig rpgSchema, RpgStateSnapshot snapshot) {
+        if (rpgSchema == null || !rpgSchema.isEnabled() || snapshot == null) {
             return "";
         }
         List<String> parts = new ArrayList<>();
-        JsonNode statChanges = delta.path("statChanges");
-        if (statChanges.isArray()) {
-            for (JsonNode sc : statChanges) {
-                int actual = sc.path("actualDelta").asInt(0);
-                String label = sc.path("label").asText(sc.path("key").asText(""));
-                int after = sc.path("after").asInt(0);
-                if (!label.isBlank()) {
-                    parts.add(label + " " + (actual >= 0 ? "+" + actual : actual) + " (" + after + ")");
+        if (snapshot.getEmotion() != null && !snapshot.getEmotion().isBlank()) {
+            parts.add("当前情绪：" + formatEmotionLabel(snapshot.getEmotion()));
+        }
+        if (rpgSchema.getStats() != null && snapshot.getStats() != null) {
+            for (RpgStatDefinition def : rpgSchema.getStats()) {
+                if (def == null || def.getKey() == null || def.getKey().isBlank()) {
+                    continue;
+                }
+                int val = snapshot.getStats().getOrDefault(def.getKey().trim(), def.getInitialValue());
+                String label = def.getLabel() != null ? def.getLabel() : def.getKey();
+                parts.add(label + " " + val + "/" + def.getMaxValue());
+            }
+        }
+        return String.join(" · ", parts);
+    }
+
+    private String buildLinearTranscript(
+            List<ChatMessageNode> linearPath,
+            String characterName,
+            String playerName,
+            int maxMessages,
+            int maxCharsPerMessage
+    ) {
+        if (linearPath == null || linearPath.isEmpty()) {
+            return "（暂无对话记录）";
+        }
+        int startIdx = Math.max(0, linearPath.size() - Math.max(1, maxMessages));
+        StringBuilder sb = new StringBuilder();
+        if (startIdx > 0) {
+            sb.append("（前面省略 ").append(startIdx).append(" 条较早对话）\n");
+        }
+        for (int i = startIdx; i < linearPath.size(); i++) {
+            ChatMessageNode node = linearPath.get(i);
+            String speaker = ROLE_USER.equalsIgnoreCase(node.getRole()) ? playerName : characterName;
+            String content = node.getContent() != null ? node.getContent().trim() : "";
+            if (content.length() > maxCharsPerMessage) {
+                content = content.substring(0, maxCharsPerMessage) + "…";
+            }
+            sb.append("[").append(speaker).append("] ").append(content).append("\n");
+        }
+        return sb.toString().trim();
+    }
+
+    private List<ChatSuggestionItem> parseChatSuggestions(JsonNode root) {
+        if (root == null) {
+            return List.of();
+        }
+        String[] defaultTones = {"advance", "gentle", "twist"};
+        String[] defaultLabels = {"推进剧情", "温和试探", "制造转折"};
+
+        JsonNode arrayNode = root.path("suggestions");
+        if (!arrayNode.isArray()) {
+            arrayNode = root.path("items");
+        }
+        if (!arrayNode.isArray()) {
+            arrayNode = root.path("replies");
+        }
+
+        List<ChatSuggestionItem> result = new ArrayList<>();
+        if (arrayNode.isArray()) {
+            int idx = 0;
+            for (JsonNode item : arrayNode) {
+                if (result.size() >= 3) {
+                    break;
+                }
+                String text;
+                String rawTone = null;
+                String rawLabel = null;
+                if (item.isTextual()) {
+                    text = item.asText();
+                } else {
+                    text = readNonBlankText(item, "text", "content", "reply", "suggestion", "message");
+                    rawTone = readNonBlankText(item, "tone", "type", "style", "direction");
+                    rawLabel = readNonBlankText(item, "label", "title", "tag", "category");
+                }
+                String cleanedText = cleanSuggestionText(text);
+                if (cleanedText == null) {
+                    continue;
+                }
+                int fallbackSlot = Math.min(idx, 2);
+                String normalizedTone = normalizeSuggestionTone(rawTone, rawLabel, defaultTones[fallbackSlot]);
+                String normalizedLabel = (rawLabel != null && rawLabel.length() <= 16)
+                        ? rawLabel
+                        : switch (normalizedTone) {
+                            case "advance" -> "推进剧情";
+                            case "gentle" -> "温和试探";
+                            case "twist" -> "制造转折";
+                            default -> defaultLabels[fallbackSlot];
+                        };
+                result.add(new ChatSuggestionItem(normalizedTone, normalizedLabel, cleanedText));
+                idx++;
+            }
+        }
+        return result;
+    }
+
+    private static String normalizeSuggestionTone(String rawTone, String rawLabel, String fallback) {
+        String probe = ((rawTone != null ? rawTone : "") + " " + (rawLabel != null ? rawLabel : "")).toLowerCase(Locale.ROOT);
+        if (probe.contains("advance") || probe.contains("push") || probe.contains("推进") || probe.contains("行动")) {
+            return "advance";
+        }
+        if (probe.contains("gentle") || probe.contains("soft") || probe.contains("温和") || probe.contains("试探") || probe.contains("安抚")) {
+            return "gentle";
+        }
+        if (probe.contains("twist") || probe.contains("bold") || probe.contains("转折") || probe.contains("反转") || probe.contains("挑衅")) {
+            return "twist";
+        }
+        return fallback;
+    }
+
+    private static String cleanSuggestionText(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String cleaned = raw.replaceAll("\\s+", " ").trim();
+        if ((cleaned.startsWith("「") && cleaned.endsWith("」"))
+                || (cleaned.startsWith("\"") && cleaned.endsWith("\""))) {
+            cleaned = cleaned.substring(1, cleaned.length() - 1).trim();
+        }
+        if (cleaned.isEmpty()) {
+            return null;
+        }
+        return cleaned.length() > 80 ? cleaned.substring(0, 80) : cleaned;
+    }
+
+    private static String normalizeEndingStatus(String raw, boolean endingReached) {
+        if (raw != null && !raw.isBlank()) {
+            String upper = raw.trim().toUpperCase(Locale.ROOT);
+            if (upper.contains("ACHIEV") || upper.contains("SUCCESS") || upper.contains("WIN") || upper.contains("达成")) {
+                return "ACHIEVED";
+            }
+            if (upper.contains("FAIL") || upper.contains("BAD") || upper.contains("MISS") || upper.contains("失败") || upper.contains("未达")) {
+                return "FAILED";
+            }
+            if (upper.contains("PROGRESS") || upper.contains("ONGOING") || upper.contains("进行")) {
+                return "IN_PROGRESS";
+            }
+        }
+        return endingReached ? "ACHIEVED" : "IN_PROGRESS";
+    }
+
+    private static String readNonBlankText(JsonNode node, String... keys) {
+        if (node == null || !node.isObject()) {
+            return null;
+        }
+        for (String key : keys) {
+            JsonNode val = node.get(key);
+            if (val != null && val.isTextual()) {
+                String trimmed = val.asText().trim();
+                if (!trimmed.isEmpty()) {
+                    return trimmed;
                 }
             }
         }
-        JsonNode milestones = delta.path("newlyUnlockedMilestones");
-        if (milestones.isArray()) {
-            for (JsonNode ms : milestones) {
-                String title = ms.path("milestoneTitle").asText("");
-                if (!title.isBlank()) {
-                    parts.add("🏆 解锁里程碑「" + title + "」");
+        return null;
+    }
+
+    private static List<String> readTextArray(JsonNode node, String... keys) {
+        if (node == null || !node.isObject()) {
+            return List.of();
+        }
+        for (String key : keys) {
+            JsonNode arr = node.get(key);
+            if (arr != null && arr.isArray()) {
+                List<String> out = new ArrayList<>();
+                for (JsonNode item : arr) {
+                    if (item != null && item.isTextual()) {
+                        String trimmed = item.asText().trim();
+                        if (!trimmed.isEmpty()) {
+                            out.add(trimmed);
+                        }
+                    }
+                }
+                if (!out.isEmpty()) {
+                    return out;
                 }
             }
         }
-        if (parts.isEmpty()) {
-            return "";
+        return List.of();
+    }
+
+    private String formatRecapCopyText(
+            String title,
+            String endingLabel,
+            String endingTitle,
+            int turnCount,
+            String summary,
+            List<String> keyChoices,
+            List<StoryRecapStatChange> statChanges,
+            List<String> unlockedMilestones,
+            String epilogue
+    ) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("《").append(title).append("》\n");
+        sb.append("【").append(endingLabel).append("】");
+        if (endingTitle != null && !endingTitle.isBlank()) {
+            sb.append(" · 结局：").append(endingTitle);
         }
-        return "*【状态变动】" + String.join(" · ", parts) + "*";
+        sb.append(" · 共 ").append(turnCount).append(" 轮\n\n");
+        sb.append("核心历程\n").append(summary).append("\n");
+        if (!keyChoices.isEmpty()) {
+            sb.append("\n关键抉择\n");
+            for (int i = 0; i < keyChoices.size(); i++) {
+                sb.append(i + 1).append(". ").append(keyChoices.get(i)).append("\n");
+            }
+        }
+        if (!statChanges.isEmpty()) {
+            sb.append("\n数值变化\n");
+            for (StoryRecapStatChange sc : statChanges) {
+                String sign = sc.delta() >= 0 ? "+" + sc.delta() : String.valueOf(sc.delta());
+                sb.append("- ").append(sc.label()).append("：")
+                        .append(sc.initialValue()).append(" → ").append(sc.finalValue())
+                        .append(" (").append(sign).append(")\n");
+            }
+        }
+        if (!unlockedMilestones.isEmpty()) {
+            sb.append("\n解锁里程碑：").append(String.join(" · ", unlockedMilestones)).append("\n");
+        }
+        if (epilogue != null && !epilogue.isBlank()) {
+            sb.append("\n—— ").append(epilogue);
+        }
+        return sb.toString().trim();
     }
 
     private static String formatEmotionLabel(String emotion) {

@@ -344,6 +344,102 @@ class RpgStateEngineIntegrationTest extends AbstractIntegrationTest {
                 .contains("HIDDEN_PERSONA_SAN_LOW_WHISPER");
     }
 
+    @Test
+    void pureStoryStreamingEndingSignalPersistenceFreeContinuationAndMalformedGracefulDegradation() throws Exception {
+        TestUserSession user = registerUser("pure_ending_user", "pass1234", "纯剧情旅人");
+        WireMockServer wm = startWireMock();
+        Long modelId = createWireMockModel(user, "Pure Ending WM", wm.baseUrl() + "/v1", "sk-pure-123456", "gpt-pure");
+
+        String storyGoal = "在雨夜车站告别前说出藏在心底十年的秘密";
+        Long charId = createCharacterWithRpg(user, "沈知夏", "旧城雨夜的故人", storyGoal, "站台灯光昏黄，列车还有十分钟进站。", null);
+        Long sessionId = createSession(user, charId);
+
+        // Turn 1: Ordinary pure-story turn with NO <rpg_state> tag -> no error, endingReached=false
+        wm.stubFor(WireMock.post(WireMock.urlEqualTo("/v1/chat/completions"))
+                .willReturn(WireMock.aResponse()
+                        .withStatus(200)
+                        .withHeader("Content-Type", "text/event-stream; charset=UTF-8")
+                        .withBody(buildOpenAiSseBody(List.of("她收起雨伞，轻声问你这些年过得如何。")))));
+
+        List<SseEventRecord> turn1Events = performChatStream(user, sessionId, Map.of("content", "好久不见，你还留着那张旧车票吗？"));
+        assertThat(collectProse(turn1Events)).isEqualTo("她收起雨伞，轻声问你这些年过得如何。");
+        JsonNode turn1Done = objectMapper.readTree(findSingleEvent(turn1Events, "done").data());
+        assertThat(turn1Done.path("endingReached").asBoolean()).isFalse();
+        assertThat(turn1Done.path("assistantNode").path("endingReached").asBoolean()).isFalse();
+
+        // Confirm pure-story system prompt includes storyGoal + ending protocol
+        String turn1System = extractLastWireMockSystemPrompt(wm);
+        assertThat(turn1System)
+                .contains(storyGoal)
+                .contains("endingReached");
+
+        // Turn 2: Fragmented <rpg_state> carrying endingReached=true & endingTitle wrapped in 《》 ->
+        // ZERO prose leakage, stripped title persisted to DB and tree!
+        wm.resetAll();
+        wm.stubFor(WireMock.post(WireMock.urlEqualTo("/v1/chat/completions"))
+                .willReturn(WireMock.aResponse()
+                        .withStatus(200)
+                        .withHeader("Content-Type", "text/event-stream; charset=UTF-8")
+                        .withBody(buildOpenAiSseBody(List.of(
+                                "列车汽笛拉响，",
+                                "她笑着把车票放进你掌心。",
+                                "<rpg_st",
+                                "ate>{\"endingReached\":true,\"endingTitle\":\"《雨夜重逢》\"}</rpg_",
+                                "state>"
+                        )))));
+
+        List<SseEventRecord> turn2Events = performChatStream(user, sessionId, Map.of("content", "其实那年我一直都在等你的回信"));
+        String turn2Prose = collectProse(turn2Events);
+        assertThat(turn2Prose).isEqualTo("列车汽笛拉响，她笑着把车票放进你掌心。");
+        assertThat(turn2Prose).doesNotContain("<rpg").doesNotContain("endingReached");
+
+        JsonNode turn2Done = objectMapper.readTree(findSingleEvent(turn2Events, "done").data());
+        assertThat(turn2Done.path("endingReached").asBoolean()).isTrue();
+        assertThat(turn2Done.path("endingTitle").asText()).isEqualTo("雨夜重逢");
+        assertThat(turn2Done.path("assistantNode").path("endingReached").asBoolean()).isTrue();
+        assertThat(turn2Done.path("assistantNode").path("endingTitle").asText()).isEqualTo("雨夜重逢");
+
+        // Turn 3: Free continuation after ending + malformed <rpg_state> JSON -> graceful degradation, zero leakage
+        wm.resetAll();
+        wm.stubFor(WireMock.post(WireMock.urlEqualTo("/v1/chat/completions"))
+                .willReturn(WireMock.aResponse()
+                        .withStatus(200)
+                        .withHeader("Content-Type", "text/event-stream; charset=UTF-8")
+                        .withBody(buildOpenAiSseBody(List.of(
+                                "车门缓缓关上，你们相约下个秋天再见。",
+                                "<rpg_state>{endingReached: broken_json</rpg_state>"
+                        )))));
+
+        List<SseEventRecord> turn3Events = performChatStream(user, sessionId, Map.of("content", "我们下个秋天再一起去海边吧"));
+        String turn3Prose = collectProse(turn3Events);
+        assertThat(turn3Prose).isEqualTo("车门缓缓关上，你们相约下个秋天再见。");
+        assertThat(turn3Prose).doesNotContain("broken_json").doesNotContain("<rpg_state>");
+
+        JsonNode turn3Done = objectMapper.readTree(findSingleEvent(turn3Events, "done").data());
+        assertThat(turn3Done.path("status").asText()).isEqualTo("COMPLETED");
+        assertThat(turn3Done.path("endingReached").asBoolean()).isFalse();
+        assertThat(turn3Done.path("assistantNode").path("endingReached").asBoolean()).isFalse();
+
+        // Deleting user's only model causes recap & suggestions to return 400 MODEL_NOT_CONFIGURED
+        mockMvc.perform(delete("/api/models/{id}", modelId)
+                        .header("Authorization", user.bearerHeader()))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/chat/sessions/{id}/recap", sessionId)
+                        .header("Authorization", user.bearerHeader())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("MODEL_NOT_CONFIGURED"));
+
+        mockMvc.perform(post("/api/chat/sessions/{id}/suggestions", sessionId)
+                        .header("Authorization", user.bearerHeader())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("MODEL_NOT_CONFIGURED"));
+    }
+
     // ---- Helpers ----
 
     private Map<String, Object> buildSlimRpgSchema(int initAffection, int initHp, int initSan) {

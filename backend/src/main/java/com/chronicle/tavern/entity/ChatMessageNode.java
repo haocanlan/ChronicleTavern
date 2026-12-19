@@ -21,6 +21,8 @@ public class ChatMessageNode {
     private String modelName;
     private String rpgStateSnapshotJson;
     private String rpgStateDeltaJson;
+    private Boolean endingReached;
+    private String endingTitle;
     private Integer siblingOrder;
     private LocalDateTime createdAt;
 
@@ -110,6 +112,22 @@ public class ChatMessageNode {
 
     public void setRpgStateDeltaJson(String rpgStateDeltaJson) {
         this.rpgStateDeltaJson = rpgStateDeltaJson;
+    }
+
+    public Boolean getEndingReached() {
+        return endingReached;
+    }
+
+    public void setEndingReached(Boolean endingReached) {
+        this.endingReached = endingReached;
+    }
+
+    public String getEndingTitle() {
+        return endingTitle;
+    }
+
+    public void setEndingTitle(String endingTitle) {
+        this.endingTitle = endingTitle;
     }
 
     public Integer getSiblingOrder() {

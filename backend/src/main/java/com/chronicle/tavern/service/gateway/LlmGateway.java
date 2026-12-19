@@ -24,5 +24,7 @@ public interface LlmGateway {
 
     String generateWorldbookEntriesRaw(ModelConfig config, LlmWorldbookExpandRequest request);
 
-    String polishStoryReport(ModelConfig config, LlmStoryPolishRequest request);
+    String generateStoryRecapRaw(ModelConfig config, LlmStoryRecapRequest request);
+
+    String generateChatSuggestionsRaw(ModelConfig config, LlmChatSuggestionsRequest request);
 }

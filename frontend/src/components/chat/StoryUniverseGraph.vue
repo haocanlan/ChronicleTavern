@@ -11,6 +11,7 @@ import '@vue-flow/minimap/dist/style.css'
 import {
   ChatDotRound,
   Delete,
+  Document,
   EditPen,
   PriceTag,
   Refresh,
@@ -41,6 +42,7 @@ const emit = defineEmits<{
   (e: 'edit-fork-node', node: ChatTreeNode): void
   (e: 'label-node', node: ChatTreeNode): void
   (e: 'delete-node', node: ChatTreeNode): void
+  (e: 'open-recap', nodeId: number): void
   (e: 'refresh'): void
 }>()
 
@@ -368,7 +370,8 @@ function getMiniMapNodeColor(node: Node): string {
             :class="{
               'star-node--current': data.node.isCurrent,
               'star-node--active': data.node.onActivePath && !data.node.isCurrent,
-              'star-node--branch': !data.node.onActivePath
+              'star-node--branch': !data.node.onActivePath,
+              'star-node--ending': data.node.endingReached && !data.node.isCurrent
             }"
             :data-testid="`tree-node-${data.node.id}`"
             @click="handleCardClick(data.node)"
@@ -421,6 +424,21 @@ function getMiniMapNodeColor(node: Node): string {
               >
                 已中断
               </span>
+            </div>
+
+            <!-- Optional Ending Seal Badge (Warm Gold) -->
+            <div
+              v-if="data.node.endingReached"
+              class="mb-1.5 inline-flex items-center gap-1 text-[10.5px] px-2 py-0.5 rounded-full font-semibold max-w-full border"
+              style="
+                background: var(--tavern-accent-soft);
+                color: var(--tavern-accent);
+                border-color: var(--tavern-accent-border);
+              "
+              data-testid="tree-node-ending-badge"
+            >
+              <span>✦</span>
+              <span class="truncate">结局 · {{ data.node.endingTitle || '本线结局达成' }}</span>
             </div>
 
             <!-- Optional Branch Label -->
@@ -554,6 +572,17 @@ function getMiniMapNodeColor(node: Node): string {
           #{{ currentTreeNode.id }}
         </span>
         <span
+          v-if="currentTreeNode.endingReached"
+          class="px-2 py-0.5 rounded-full text-[10.5px] font-semibold shrink-0 border"
+          style="
+            background: var(--tavern-accent-soft);
+            color: var(--tavern-accent);
+            border-color: var(--tavern-accent-border);
+          "
+        >
+          ✦ {{ currentTreeNode.endingTitle || '结局达成' }}
+        </span>
+        <span
           v-if="currentTreeNode.branchLabel"
           class="px-2 py-0.5 rounded-full text-[10.5px] font-medium shrink-0"
           style="background: var(--tavern-accent-soft); color: var(--tavern-accent)"
@@ -617,6 +646,16 @@ function getMiniMapNodeColor(node: Node): string {
           @click="emit('label-node', currentTreeNode)"
         >
           命名
+        </el-button>
+        <el-button
+          size="small"
+          round
+          :icon="Document"
+          :disabled="streaming"
+          data-testid="tree-dock-recap-btn"
+          @click="emit('open-recap', currentTreeNode.id)"
+        >
+          本局小结
         </el-button>
         <el-button
           v-if="currentTreeNode.parentId !== null"
@@ -702,6 +741,12 @@ function getMiniMapNodeColor(node: Node): string {
 .star-node--branch {
   border-color: var(--tavern-border-subtle);
   opacity: 0.78;
+}
+
+.star-node--ending {
+  border-color: var(--tavern-accent-border);
+  box-shadow: 0 0 0 1px var(--tavern-accent-soft);
+  opacity: 1;
 }
 
 .star-node--branch:hover,

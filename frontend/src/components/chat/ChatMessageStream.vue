@@ -9,8 +9,10 @@ import {
   Check,
   Close,
   Delete,
+  Document,
   Edit,
   EditPen,
+  MagicStick,
   Plus,
   PriceTag,
   Promotion,
@@ -28,6 +30,7 @@ import type { Persona } from '@/types/api'
 import type {
   ChatMessageNode,
   ChatSessionDetail,
+  ChatSuggestionItem,
   ChatTreeNode,
   ChatTreeResponse,
   RpgStateDelta
@@ -47,6 +50,8 @@ const props = defineProps<{
   streamingContent: string
   pendingUserContent: string
   forkTargetNode: ChatMessageNode | null
+  suggestions: ChatSuggestionItem[]
+  loadingSuggestions?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -54,6 +59,9 @@ const emit = defineEmits<{
   (e: 'create-new'): void
   (e: 'rename-current'): void
   (e: 'change-persona', personaId: number | null): void
+  (e: 'open-recap', targetNodeId?: number | null): void
+  (e: 'request-suggestions'): void
+  (e: 'clear-suggestions'): void
   (e: 'send-message', payload: { content: string; parentNodeId?: number | null; branchLabel?: string | null }): void
   (e: 'stop-generation'): void
   (e: 'switch-sibling', nodeId: number): void
@@ -74,6 +82,7 @@ const authStore = useAuthStore()
 const draftInput = ref('')
 const forkBranchLabel = ref('')
 const personaPopoverOpen = ref(false)
+const dismissedEndingNodeIds = ref<number[]>([])
 const composerInputRef = ref<HTMLTextAreaElement | null>(null)
 const scrollContainerRef = ref<HTMLElement | null>(null)
 const userPinnedToBottom = ref(true)
@@ -103,6 +112,14 @@ const playerAvatar = computed(
 )
 
 const displayedMessages = computed<ChatMessageNode[]>(() => props.detail?.messages || [])
+
+const activeEndingNode = computed<ChatMessageNode | null>(() => {
+  if (props.streaming || displayedMessages.value.length === 0) return null
+  const last = displayedMessages.value[displayedMessages.value.length - 1]
+  if (!last || last.role !== 'ASSISTANT' || !last.endingReached) return null
+  if (dismissedEndingNodeIds.value.includes(last.id)) return null
+  return last
+})
 
 const showOptimisticUserBubble = computed(() => {
   if (!props.streaming || !props.pendingUserContent) return false
@@ -136,7 +153,16 @@ watch(
   () => {
     userPinnedToBottom.value = true
     forkBranchLabel.value = ''
+    dismissedEndingNodeIds.value = []
     scrollToBottom(true)
+  }
+)
+
+watch(
+  () => props.detail?.session.currentNodeId,
+  () => {
+    // Re-reveal ending card if user explicitly checks out an ending node again
+    dismissedEndingNodeIds.value = []
   }
 )
 
@@ -242,6 +268,37 @@ function hasVisibleDeltaContent(delta: RpgStateDelta | null | undefined): boolea
   )
 }
 
+function handleContinueAfterEnding(nodeId: number) {
+  if (!dismissedEndingNodeIds.value.includes(nodeId)) {
+    dismissedEndingNodeIds.value = [...dismissedEndingNodeIds.value, nodeId]
+  }
+  nextTick(() => {
+    composerInputRef.value?.focus()
+  })
+}
+
+function handleFillSuggestion(item: ChatSuggestionItem) {
+  draftInput.value = item.text
+  emit('clear-suggestions')
+  nextTick(() => {
+    composerInputRef.value?.focus()
+  })
+}
+
+function handleSendSuggestion(item: ChatSuggestionItem) {
+  if (props.streaming || !props.detail) return
+  draftInput.value = item.text
+  emit('clear-suggestions')
+  handleSend()
+}
+
+function suggestionToneColor(tone: string): string {
+  if (tone === 'advance') return 'var(--tavern-accent)'
+  if (tone === 'gentle') return 'var(--tavern-positive)'
+  if (tone === 'twist') return '#bf5af2'
+  return 'var(--tavern-accent)'
+}
+
 function formatStatDeltaValue(val: number): string {
   return val > 0 ? `+${val}` : `${val}`
 }
@@ -343,8 +400,25 @@ function formatStatDeltaValue(val: number): string {
           </button>
         </div>
 
-        <!-- Right: Lightweight Switch Player Persona Capsule -->
-        <div class="flex items-center justify-end min-w-0">
+        <!-- Right: Permanent Lightweight Story Recap + Switch Player Persona Capsule -->
+        <div class="flex items-center justify-end gap-2 min-w-0">
+          <button
+            type="button"
+            class="h-7.5 px-2.5 rounded-full border inline-flex items-center gap-1.5 cursor-pointer transition-colors hover:bg-[var(--tavern-bg-hover)] disabled:opacity-45 shrink-0"
+            style="
+              background: var(--tavern-bg-pill);
+              border-color: var(--tavern-border-subtle);
+              color: var(--tavern-text-primary);
+            "
+            :disabled="streaming"
+            title="生成或查看本局剧情小结"
+            data-testid="open-recap-btn"
+            @click="emit('open-recap', detail.session.currentNodeId)"
+          >
+            <el-icon :size="12" style="color: var(--tavern-accent)"><Document /></el-icon>
+            <span class="text-[12px] font-medium hidden sm:inline">本局小结</span>
+          </button>
+
           <el-popover
             v-model:visible="personaPopoverOpen"
             placement="bottom-end"
@@ -492,6 +566,7 @@ function formatStatDeltaValue(val: number): string {
         @edit-fork-node="handleTreeNodeAction('edit', $event)"
         @label-node="handleTreeNodeAction('label', $event)"
         @delete-node="handleTreeNodeAction('delete', $event)"
+        @open-recap="emit('open-recap', $event)"
         @refresh="emit('refresh-tree')"
       />
 
@@ -688,6 +763,20 @@ function formatStatDeltaValue(val: number): string {
                   >
                     <el-icon :size="10"><PriceTag /></el-icon>
                     {{ msg.branchLabel }}
+                  </span>
+
+                  <span
+                    v-if="msg.endingReached"
+                    class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold border"
+                    style="
+                      background: var(--tavern-accent-soft);
+                      color: var(--tavern-accent);
+                      border-color: var(--tavern-accent-border);
+                    "
+                    data-testid="message-ending-badge"
+                  >
+                    <span>✦ 结局</span>
+                    <span v-if="msg.endingTitle">· {{ msg.endingTitle }}</span>
                   </span>
 
                   <span
@@ -938,16 +1027,200 @@ function formatStatDeltaValue(val: number): string {
                 <span class="tavern-dot" style="animation-delay: 0.36s" />
               </div>
             </div>
+
+            <!-- Ending Ritual Card ("本分支已达成结局") -->
+            <div
+              v-if="activeEndingNode"
+              class="ending-ritual-card relative rounded-[18px] px-6 py-6 border overflow-hidden text-center space-y-4"
+              style="
+                background: var(--tavern-bg-elevated);
+                border-color: var(--tavern-border-subtle);
+              "
+              data-testid="ending-ritual-card"
+            >
+              <!-- Ultra-thin Warm Gold Top Hairline -->
+              <div
+                class="absolute top-0 inset-x-0 h-[2px]"
+                style="
+                  background: linear-gradient(
+                    90deg,
+                    transparent 0%,
+                    var(--tavern-accent) 20%,
+                    var(--tavern-accent) 80%,
+                    transparent 100%
+                  );
+                "
+              />
+
+              <div class="space-y-2">
+                <div
+                  class="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.08em] uppercase"
+                  style="color: var(--tavern-accent)"
+                >
+                  <span>✦</span>
+                  <span>本分支已达成结局</span>
+                </div>
+
+                <h3
+                  class="text-[22px] font-semibold tracking-[-0.025em] m-0 leading-tight"
+                  style="color: var(--tavern-text-primary)"
+                  data-testid="ending-ritual-title"
+                >
+                  《{{ activeEndingNode.endingTitle || '本线结局达成' }}》
+                </h3>
+
+                <p
+                  class="text-[13px] leading-relaxed m-0 max-w-md mx-auto"
+                  style="color: var(--tavern-text-secondary)"
+                >
+                  {{
+                    detail.character?.storyGoal
+                      ? `围绕「${detail.character.storyGoal}」的这一幕已自然收束。`
+                      : '这一段短剧本已迎来收束，你可以收存本局小结，或回到星图开启其他结局线。'
+                  }}
+                </p>
+              </div>
+
+              <!-- 3-Tier Clear Action Hierarchy -->
+              <div class="flex flex-col items-center gap-3 pt-1">
+                <div class="flex items-center justify-center gap-2.5 flex-wrap">
+                  <el-button
+                    type="primary"
+                    round
+                    size="default"
+                    :icon="Document"
+                    data-testid="ending-card-recap-btn"
+                    @click="emit('open-recap', activeEndingNode.id)"
+                  >
+                    查看本局剧情小结
+                  </el-button>
+                  <el-button
+                    round
+                    size="default"
+                    :icon="Share"
+                    data-testid="ending-card-graph-btn"
+                    @click="emit('update:centerViewMode', 'graph')"
+                  >
+                    去剧情宇宙刷其他结局
+                  </el-button>
+                </div>
+
+                <button
+                  type="button"
+                  class="bg-transparent border-0 text-[12.5px] cursor-pointer px-2 py-0.5 rounded-md transition-colors hover:text-[var(--tavern-text-primary)]"
+                  style="color: var(--tavern-text-muted)"
+                  data-testid="ending-card-continue-btn"
+                  @click="handleContinueAfterEnding(activeEndingNode.id)"
+                >
+                  继续自由续聊
+                </button>
+              </div>
+            </div>
           </div>
         </div>
 
-        <!-- Clean Centered Bottom Composer -->
+        <!-- Apple Spotlight / iMessage Centered Floating Capsule Composer + On-Demand Suggestions -->
         <footer class="shrink-0 px-5 sm:px-8 pb-5 pt-2">
-          <div class="max-w-[65ch] mx-auto w-full space-y-2">
+          <div class="max-w-[65ch] mx-auto w-full space-y-2.5">
+            <!-- On-Demand 3 Frosted-Glass Suggestion Capsules (Only shown after clicking 「帮我想一句」) -->
+            <div
+              v-if="loadingSuggestions || suggestions.length > 0"
+              class="space-y-1.5"
+              data-testid="suggestion-pills"
+            >
+              <div class="flex items-center justify-between px-1 text-[11px]">
+                <span
+                  class="inline-flex items-center gap-1.5 font-medium"
+                  style="color: var(--tavern-text-muted)"
+                >
+                  <el-icon :size="11" style="color: var(--tavern-accent)"><MagicStick /></el-icon>
+                  <span>
+                    {{
+                      loadingSuggestions
+                        ? '正在结合剧情与小目标构思灵感...'
+                        : '点击建议填入输入框，或点右侧箭头直接发送'
+                    }}
+                  </span>
+                </span>
+                <div v-if="!loadingSuggestions" class="flex items-center gap-1">
+                  <button
+                    type="button"
+                    class="w-5 h-5 rounded-full bg-transparent border-0 flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--tavern-bg-hover)]"
+                    style="color: var(--tavern-text-muted)"
+                    title="换一批建议"
+                    @click="emit('request-suggestions')"
+                  >
+                    <el-icon :size="11"><RefreshRight /></el-icon>
+                  </button>
+                  <button
+                    type="button"
+                    class="w-5 h-5 rounded-full bg-transparent border-0 flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--tavern-bg-hover)]"
+                    style="color: var(--tavern-text-muted)"
+                    title="收起建议"
+                    @click="emit('clear-suggestions')"
+                  >
+                    <el-icon :size="11"><Close /></el-icon>
+                  </button>
+                </div>
+              </div>
+
+              <div v-if="loadingSuggestions" class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div
+                  v-for="idx in 3"
+                  :key="idx"
+                  class="tavern-floating-glass rounded-2xl px-3.5 py-2.5 h-[56px] flex items-center gap-2"
+                >
+                  <span class="tavern-dot" :style="{ animationDelay: `${idx * 0.14}s` }" />
+                  <span class="text-[12px]" style="color: var(--tavern-text-muted)">
+                    生成中...
+                  </span>
+                </div>
+              </div>
+
+              <div v-else class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div
+                  v-for="(item, idx) in suggestions"
+                  :key="`${item.tone}-${idx}`"
+                  class="suggestion-pill group/pill tavern-floating-glass rounded-2xl px-3 py-2 flex items-start justify-between gap-2 cursor-pointer transition-all duration-180"
+                  :data-testid="`suggestion-pill-${idx}`"
+                  @click="handleFillSuggestion(item)"
+                >
+                  <div class="min-w-0 space-y-0.5">
+                    <div class="flex items-center gap-1.5 text-[10.5px] font-semibold">
+                      <span
+                        class="w-1.5 h-1.5 rounded-full shrink-0"
+                        :style="{ background: suggestionToneColor(item.tone) }"
+                      />
+                      <span style="color: var(--tavern-text-secondary)">
+                        {{ item.label }}
+                      </span>
+                    </div>
+                    <p
+                      class="text-[12.5px] leading-[1.45] m-0 line-clamp-2"
+                      style="color: var(--tavern-text-primary)"
+                    >
+                      {{ item.text }}
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    class="w-6 h-6 rounded-full border-0 flex items-center justify-center shrink-0 mt-0.5 cursor-pointer transition-colors hover:bg-[var(--tavern-accent)] hover:text-[var(--tavern-accent-ink)]"
+                    style="background: var(--tavern-bg-pill); color: var(--tavern-text-secondary)"
+                    title="直接发送这条建议"
+                    :data-testid="`suggestion-send-btn-${idx}`"
+                    @click.stop="handleSendSuggestion(item)"
+                  >
+                    <el-icon :size="11"><Promotion /></el-icon>
+                  </button>
+                </div>
+              </div>
+            </div>
+
             <!-- Active Fork Banner -->
             <div
               v-if="forkTargetNode"
-              class="rounded-xl px-3.5 py-2 border flex items-center justify-between gap-2 flex-wrap text-xs"
+              class="rounded-2xl px-3.5 py-2 border flex items-center justify-between gap-2 flex-wrap text-xs"
               style="
                 background: var(--tavern-accent-soft);
                 border-color: var(--tavern-accent-border);
@@ -984,12 +1257,13 @@ function formatStatDeltaValue(val: number): string {
               </button>
             </div>
 
-            <!-- Composer Input Shell -->
+            <!-- Centered Floating Rounded Capsule Input Shell -->
             <div
-              class="rounded-2xl p-2 pl-3.5 border flex items-end gap-2 transition-colors focus-within:border-[var(--tavern-accent)]"
+              class="composer-capsule rounded-[24px] px-3.5 py-2.5 border flex items-end gap-2 transition-all duration-180"
               style="
                 background: var(--tavern-bg-elevated);
                 border-color: var(--tavern-border);
+                box-shadow: var(--tavern-shadow-sm);
               "
             >
               <textarea
@@ -1002,13 +1276,29 @@ function formatStatDeltaValue(val: number): string {
                     ? `在节点 #${forkTargetNode.id} 处写下新的选择（Enter 发送）...`
                     : '输入你的台词或行动（Enter 发送，Shift + Enter 换行）...'
                 "
-                class="flex-1 resize-none bg-transparent border-0 outline-none text-[14.5px] leading-relaxed py-1"
+                class="flex-1 resize-none bg-transparent border-0 outline-none text-[14.5px] leading-relaxed py-0.5 pl-1"
                 style="color: var(--tavern-text-primary); font-family: inherit"
                 data-testid="chat-composer-input"
                 @keydown="handleKeydown"
               />
 
-              <div class="shrink-0 pb-0.5">
+              <div class="flex items-center gap-1.5 shrink-0 pb-0.5">
+                <!-- Restrained On-Demand 「帮我想一句」 Micro-Glow Button -->
+                <button
+                  v-if="!streaming"
+                  type="button"
+                  class="suggest-trigger-btn h-8 px-3 rounded-full border inline-flex items-center gap-1.5 text-[12px] font-medium cursor-pointer transition-all duration-180 disabled:opacity-45 disabled:cursor-not-allowed"
+                  :disabled="loadingSuggestions"
+                  title="结合当前剧情与本局小目标，按需生成 3 条不同倾向的短建议"
+                  data-testid="suggest-reply-btn"
+                  @click="emit('request-suggestions')"
+                >
+                  <el-icon :size="13"><MagicStick /></el-icon>
+                  <span class="hidden sm:inline">
+                    {{ loadingSuggestions ? '构思中...' : '帮我想一句' }}
+                  </span>
+                </button>
+
                 <el-button
                   v-if="streaming"
                   type="danger"
@@ -1071,6 +1361,41 @@ function formatStatDeltaValue(val: number): string {
 .theater-action-btn:disabled {
   opacity: 0.35;
   cursor: not-allowed;
+}
+
+.composer-capsule:focus-within {
+  border-color: var(--tavern-accent) !important;
+}
+
+.suggest-trigger-btn {
+  background: var(--tavern-accent-soft);
+  border-color: var(--tavern-accent-border);
+  color: var(--tavern-accent);
+}
+
+.suggest-trigger-btn:hover:not(:disabled) {
+  background: rgba(229, 184, 105, 0.22);
+  border-color: var(--tavern-accent);
+}
+
+.suggestion-pill:hover {
+  border-color: var(--tavern-accent-border);
+  background: var(--tavern-bg-hover);
+}
+
+.ending-ritual-card {
+  animation: ending-rise 220ms var(--tavern-ease);
+}
+
+@keyframes ending-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .tavern-dot {

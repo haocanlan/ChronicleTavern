@@ -81,6 +81,8 @@ export interface RpgStateDelta {
   statChanges: RpgStatChange[]
   newlyUnlockedMilestones: RpgUnlockedMilestone[]
   deactivatedRuleIds: string[]
+  endingReached?: boolean
+  endingTitle?: string | null
 }
 
 export interface ChatMessageNode {
@@ -95,6 +97,8 @@ export interface ChatMessageNode {
   modelName: string | null
   rpgStateSnapshot: RpgStateSnapshot | null
   rpgStateDelta: RpgStateDelta | null
+  endingReached: boolean
+  endingTitle: string | null
   siblingOrder: number
   siblingIndex: number
   siblingCount: number
@@ -150,20 +154,54 @@ export interface DeleteBranchResponse {
   sessionDetail: ChatSessionDetail
 }
 
-export interface ExportMarkdownPayload {
-  polishWithAi?: boolean
+export interface StoryRecapPayload {
   targetNodeId?: number | null
-  includeRpgSummary?: boolean
 }
 
-export interface ExportMarkdownResponse {
-  filename: string
-  markdown: string
-  polished: boolean
-  modelName: string | null
-  messageCount: number
+export interface StoryRecapStatChange {
+  key: string
+  label: string
+  initialValue: number
+  finalValue: number
+  delta: number
+  minValue: number
+  maxValue: number
+}
+
+export interface StoryRecapResponse {
+  sessionId: number
+  targetNodeId: number | null
+  title: string
+  endingStatus: 'ACHIEVED' | 'FAILED' | 'IN_PROGRESS' | string
+  endingLabel: string
+  endingReached: boolean
+  endingTitle: string | null
+  summary: string
+  keyChoices: string[]
+  epilogue: string
   turnCount: number
-  milestoneCount: number
+  finalEmotion: string | null
+  statChanges: StoryRecapStatChange[]
+  unlockedMilestones: string[]
+  modelName: string | null
+  copyText: string
+}
+
+export interface ChatSuggestionsPayload {
+  targetNodeId?: number | null
+}
+
+export interface ChatSuggestionItem {
+  tone: 'advance' | 'gentle' | 'twist' | string
+  label: string
+  text: string
+}
+
+export interface ChatSuggestionsResponse {
+  sessionId: number
+  anchorNodeId: number | null
+  modelName: string | null
+  suggestions: ChatSuggestionItem[]
 }
 
 export interface ChatSessionSummary {
@@ -262,6 +300,8 @@ export interface ChatStreamStateEvent {
   delta: RpgStateDelta
   newlyUnlockedMilestones: RpgUnlockedMilestone[]
   activeMilestones: RpgUnlockedMilestone[]
+  endingReached?: boolean
+  endingTitle?: string | null
 }
 
 export interface ChatStreamDoneEvent {
@@ -274,6 +314,8 @@ export interface ChatStreamDoneEvent {
   rpgStateDelta?: RpgStateDelta | null
   newlyUnlockedMilestones?: RpgUnlockedMilestone[]
   activeMilestones?: RpgUnlockedMilestone[]
+  endingReached?: boolean
+  endingTitle?: string | null
   matchedWorldbookEntries: MatchedWorldbookEntryInfo[]
   trimmedHistoryCount: number
   estimatedPromptTokens: number
