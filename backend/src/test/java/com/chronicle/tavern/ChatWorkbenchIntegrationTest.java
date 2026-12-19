@@ -383,8 +383,8 @@ class ChatWorkbenchIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void demoMockEndToEndSseStreamAndPersistence() throws Exception {
-        TestUserSession user = registerUser("demo_chat_user", "pass1234", "演示玩家");
+    void sessionWithoutModelFailsGracefullyOnStreamAndUsesDefaultModelOnceConfigured() throws Exception {
+        TestUserSession user = registerUser("no_model_chat_user", "pass1234", "无模型玩家");
         Long characterId = createCharacter(
                 user,
                 "星语者艾琳",
@@ -395,20 +395,33 @@ class ChatWorkbenchIntegrationTest extends AbstractIntegrationTest {
                 null
         );
 
-        // Omit modelConfigId -> automatically uses built-in Demo Mock
+        // Creating a session before configuring any model succeeds and renders opening greeting
         Long sessionId = createSession(user, characterId, null, null);
+
+        // Sending a message without any configured model returns 400
+        mockMvc.perform(post("/api/chat/sessions/{id}/messages/stream", sessionId)
+                        .header("Authorization", user.bearerHeader())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "content", "你好，艾琳"
+                        ))))
+                .andExpect(status().isBadRequest());
+
+        // Once the user adds a model (automatically default), streaming works seamlessly
+        WireMockServer wm = startWireMock();
+        createWireMockModel(user, "默认测试模型", wm.baseUrl() + "/v1", "sk-default-chat-123456", "deepseek-chat");
+        wm.stubFor(WireMock.post(WireMock.urlEqualTo("/v1/chat/completions"))
+                .willReturn(WireMock.aResponse()
+                        .withStatus(200)
+                        .withHeader("Content-Type", "text/event-stream; charset=UTF-8")
+                        .withBody(buildOpenAiSseBody(List.of("星语者艾琳微微一笑，", "「欢迎推开阁楼的木门。」")))));
 
         List<SseEventRecord> events = performChatStream(user, sessionId, Map.of(
                 "content", "我给你带了一份星纹怀表礼物，还记得我们的约定吗？"
         ));
 
-        List<SseEventRecord> tokens = events.stream().filter(e -> "token".equals(e.name())).toList();
-        assertThat(tokens).hasSizeGreaterThanOrEqualTo(4);
-
         String prose = collectProse(events);
-        assertThat(prose).contains("星语者艾琳");
-        assertThat(prose).doesNotContain("<!--RPG_STATE_START-->");
-        assertThat(prose).doesNotContain("<!--RPG_STATE_END-->");
+        assertThat(prose).isEqualTo("星语者艾琳微微一笑，「欢迎推开阁楼的木门。」");
 
         JsonNode doneJson = objectMapper.readTree(findSingleEvent(events, "done").data());
         assertThat(doneJson.path("status").asText()).isEqualTo("COMPLETED");

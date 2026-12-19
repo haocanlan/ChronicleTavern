@@ -239,10 +239,10 @@ function goCreateCharacter() {
               <div class="flex items-center justify-between gap-2 h-full">
                 <span class="truncate">{{ model.name }}</span>
                 <span
-                  v-if="model.isBuiltinMock"
+                  v-if="model.isDefault"
                   class="inline-flex items-center text-[10px] leading-none px-1.5 py-0.5 rounded tavern-badge-gold shrink-0"
                 >
-                  Mock
+                  默认
                 </span>
               </div>
             </el-option>

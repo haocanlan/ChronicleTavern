@@ -5,7 +5,6 @@ public record WorkshopDraftResponse(
         WorkshopWorldbookDraft worldbook,
         Long usedModelConfigId,
         String usedModelName,
-        boolean isBuiltinMock,
         boolean repaired
 ) {
 }

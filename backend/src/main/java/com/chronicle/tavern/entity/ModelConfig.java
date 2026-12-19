@@ -18,7 +18,6 @@ public class ModelConfig {
     private String apiKeyMasked;
     private String modelName;
     private String samplingParamsJson;
-    private Boolean isBuiltinMock;
     private Boolean isDefault;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
@@ -85,14 +84,6 @@ public class ModelConfig {
 
     public void setSamplingParamsJson(String samplingParamsJson) {
         this.samplingParamsJson = samplingParamsJson;
-    }
-
-    public Boolean getIsBuiltinMock() {
-        return isBuiltinMock;
-    }
-
-    public void setIsBuiltinMock(Boolean isBuiltinMock) {
-        this.isBuiltinMock = isBuiltinMock;
     }
 
     public Boolean getIsDefault() {

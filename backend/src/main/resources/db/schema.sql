@@ -35,7 +35,6 @@ CREATE TABLE IF NOT EXISTS `model_config` (
   `api_key_masked` VARCHAR(128) DEFAULT NULL COMMENT '脱敏展示串',
   `model_name` VARCHAR(128) NOT NULL COMMENT '模型标识',
   `sampling_params_json` JSON DEFAULT NULL COMMENT '采样参数 JSON',
-  `is_builtin_mock` TINYINT(1) NOT NULL DEFAULT 0 COMMENT '是否内置 Demo Mock 模型',
   `is_default` TINYINT(1) NOT NULL DEFAULT 0 COMMENT '是否默认模型',
   `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,

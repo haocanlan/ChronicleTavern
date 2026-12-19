@@ -133,7 +133,6 @@ public class TavernProperties {
         private long connectTimeoutMs = 5000;
         private long readTimeoutMs = 30000;
         private long probeTimeoutMs = 8000;
-        private long mockChunkDelayMs = 20;
 
         public long getConnectTimeoutMs() {
             return connectTimeoutMs;
@@ -157,14 +156,6 @@ public class TavernProperties {
 
         public void setProbeTimeoutMs(long probeTimeoutMs) {
             this.probeTimeoutMs = probeTimeoutMs;
-        }
-
-        public long getMockChunkDelayMs() {
-            return mockChunkDelayMs;
-        }
-
-        public void setMockChunkDelayMs(long mockChunkDelayMs) {
-            this.mockChunkDelayMs = mockChunkDelayMs;
         }
     }
 

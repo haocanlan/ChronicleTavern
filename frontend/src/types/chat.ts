@@ -187,7 +187,6 @@ export interface ChatSessionSummary {
   modelConfigId: number | null
   modelConfigName: string | null
   modelName: string | null
-  isBuiltinMock: boolean
   currentNodeId: number | null
   lastMessagePreview: string
   lastMessageStatus: ChatMessageStatus

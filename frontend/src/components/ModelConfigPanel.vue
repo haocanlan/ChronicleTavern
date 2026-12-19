@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import {
   Plus,
@@ -9,26 +9,20 @@ import {
   StarFilled,
   Connection,
   Cpu,
-  MagicStick,
   SuccessFilled,
   WarningFilled,
-  RefreshRight,
-  VideoPlay,
-  CircleClose
+  RefreshRight
 } from '@element-plus/icons-vue'
 import {
   createModelApi,
   deleteModelApi,
-  generateGatewayWorkshopDraftApi,
   listModelsApi,
   setDefaultModelApi,
-  streamGatewayChatApi,
   testModelConnectivityApi,
   updateModelApi
 } from '@/api/model'
 import {
   DEFAULT_SAMPLING_PARAMS,
-  type GatewayRpgStatePayload,
   type ModelConfigResponse,
   type ModelConnectivityResponse,
   type SamplingParams
@@ -47,34 +41,6 @@ const ENDPOINT_PRESETS: PresetEndpoint[] = [
   { label: '本地 Ollama', baseUrl: 'http://127.0.0.1:11434/v1', modelName: 'qwen2.5:7b' }
 ]
 
-const SAMPLE_RPG_SCHEMA: Record<string, unknown> = {
-  enabled: true,
-  mode: 'ROMANCE',
-  templateKey: 'romance_sim',
-  stats: [
-    { key: 'affection', label: '好感度', initialValue: 20, minValue: 0, maxValue: 100 },
-    { key: 'trust', label: '信赖度', initialValue: 15, minValue: 0, maxValue: 100 }
-  ],
-  statusTags: ['初识旅人'],
-  initialItems: ['琥珀酒馆贵宾券'],
-  triggerRules: [
-    {
-      id: 'demo-rule-1',
-      name: '心防松动',
-      enabled: true,
-      triggerMode: 'ONCE',
-      condition: {
-        type: 'STAT_COMPARE',
-        statKey: 'affection',
-        operator: '>=',
-        targetValue: 25
-      },
-      hiddenPersonaInjection: '语气变得柔和而坦诚，愿意分享酒馆往事。',
-      milestoneTitle: '心防松动：微光下的坦白'
-    }
-  ]
-}
-
 const models = ref<ModelConfigResponse[]>([])
 const loading = ref(false)
 const probingIds = ref<Set<number>>(new Set())
@@ -86,8 +52,6 @@ const dialogSaving = ref(false)
 const editingModel = ref<ModelConfigResponse | null>(null)
 const modelFormRef = ref<FormInstance>()
 
-const isEditingBuiltinMock = computed(() => Boolean(editingModel.value?.isBuiltinMock))
-
 const modelForm = reactive({
   name: '',
   baseUrl: '',
@@ -98,10 +62,6 @@ const modelForm = reactive({
 })
 
 function validateHttpUrl(_rule: unknown, value: string, callback: (error?: Error) => void) {
-  if (isEditingBuiltinMock.value) {
-    callback()
-    return
-  }
   const trimmed = (value || '').trim()
   if (!trimmed) {
     callback(new Error('请输入 Base URL'))
@@ -233,9 +193,9 @@ async function submitModel() {
       const trimmedKey = modelForm.apiKey.trim()
       await updateModelApi(target.id, {
         name: modelForm.name.trim(),
-        baseUrl: target.isBuiltinMock ? target.baseUrl : modelForm.baseUrl.trim(),
-        modelName: target.isBuiltinMock ? target.modelName : modelForm.modelName.trim(),
-        apiKey: !target.isBuiltinMock && trimmedKey ? trimmedKey : undefined,
+        baseUrl: modelForm.baseUrl.trim(),
+        modelName: modelForm.modelName.trim(),
+        apiKey: trimmedKey ? trimmedKey : undefined,
         samplingParams: samplingPayload,
         isDefault: modelForm.isDefault
       })
@@ -263,10 +223,6 @@ async function handleSetDefault(item: ModelConfigResponse) {
 }
 
 async function handleDelete(item: ModelConfigResponse) {
-  if (item.isBuiltinMock) {
-    ElMessage.warning('内置 Demo Mock 模型方案不可删除')
-    return
-  }
   try {
     await ElMessageBox.confirm(
       `确定删除模型配置「${item.name}」吗？删除后加密密钥将一并移除且无法恢复。`,
@@ -327,148 +283,6 @@ async function handleProbe(item: ModelConfigResponse) {
   }
 }
 
-// ---------------- Demo Mock / Gateway Live Trial Drawer ----------------
-const trialVisible = ref(false)
-const trialTab = ref<'stream' | 'workshop'>('stream')
-const trialModelId = ref<number | null>(null)
-
-// Stream chat state
-const streamCharacterName = ref('琥珀酒馆老板娘 · 莉莉娅')
-const streamPrompt = ref('我推开酒馆木门，递上一份神秘礼物，想和她聊聊天。')
-const streamIncludeRpgSchema = ref(true)
-const streamRunning = ref(false)
-const streamStatus = ref<'idle' | 'streaming' | 'done' | 'error'>('idle')
-const streamProse = ref('')
-const streamRpgState = ref<GatewayRpgStatePayload | null>(null)
-const streamError = ref('')
-let streamAbortController: AbortController | null = null
-
-// Workshop draft state
-const workshopPrompt = ref('一位在雾夜灯塔守望记忆的银发少女，擅长星象占卜与古老契约')
-const workshopTagsInput = ref('奇幻, 悬疑, 治愈')
-const workshopStyleHint = ref('细腻抒情 · 琥珀酒馆风格')
-const workshopLoading = ref(false)
-const workshopDraftJson = ref('')
-const workshopError = ref('')
-
-function openTrialModal(preferredModelId?: number) {
-  if (preferredModelId !== undefined) {
-    trialModelId.value = preferredModelId
-  } else {
-    const builtin = models.value.find((m) => m.isBuiltinMock)
-    const def = models.value.find((m) => m.isDefault)
-    trialModelId.value = builtin?.id ?? def?.id ?? models.value[0]?.id ?? null
-  }
-  trialVisible.value = true
-}
-
-function stopStreamTrial() {
-  if (streamAbortController) {
-    streamAbortController.abort()
-    streamAbortController = null
-  }
-  streamRunning.value = false
-}
-
-async function runStreamTrial() {
-  if (!streamPrompt.value.trim()) {
-    ElMessage.warning('请输入测试对话内容')
-    return
-  }
-  stopStreamTrial()
-
-  streamRunning.value = true
-  streamStatus.value = 'streaming'
-  streamProse.value = ''
-  streamRpgState.value = null
-  streamError.value = ''
-
-  const controller = new AbortController()
-  streamAbortController = controller
-
-  try {
-    await streamGatewayChatApi(
-      {
-        modelConfigId: trialModelId.value,
-        characterName: streamCharacterName.value.trim() || '旅馆向导',
-        messages: [
-          {
-            role: 'user',
-            content: streamPrompt.value.trim()
-          }
-        ],
-        rpgSchema: streamIncludeRpgSchema.value ? SAMPLE_RPG_SCHEMA : null,
-        rpgState: streamIncludeRpgSchema.value
-          ? { stats: { affection: 20, trust: 15 }, statusTags: ['初识旅人'] }
-          : null
-      },
-      {
-        onChunk: (text) => {
-          streamProse.value += text
-        },
-        onRpgState: (payload) => {
-          streamRpgState.value = payload
-        },
-        onDone: () => {
-          if (streamStatus.value !== 'error') {
-            streamStatus.value = 'done'
-          }
-        },
-        onError: (msg) => {
-          streamStatus.value = 'error'
-          streamError.value = msg
-        }
-      },
-      controller.signal
-    )
-  } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') {
-      streamStatus.value = 'idle'
-    } else {
-      streamStatus.value = 'error'
-      streamError.value = err instanceof Error ? err.message : '流式试跑失败'
-    }
-  } finally {
-    if (streamAbortController === controller) {
-      streamAbortController = null
-    }
-    streamRunning.value = false
-  }
-}
-
-async function runWorkshopTrial() {
-  if (!workshopPrompt.value.trim()) {
-    ElMessage.warning('请输入灵感提示词')
-    return
-  }
-  workshopLoading.value = true
-  workshopError.value = ''
-  workshopDraftJson.value = ''
-
-  try {
-    const tags = workshopTagsInput.value
-      .split(/[,，\s]+/)
-      .map((t) => t.trim())
-      .filter(Boolean)
-
-    const result = await generateGatewayWorkshopDraftApi({
-      modelConfigId: trialModelId.value,
-      prompt: workshopPrompt.value.trim(),
-      tags,
-      styleHint: workshopStyleHint.value.trim() || undefined
-    })
-    workshopDraftJson.value = JSON.stringify(result, null, 2)
-  } catch (err) {
-    workshopError.value = err instanceof Error ? err.message : '生成工坊草稿失败'
-  } finally {
-    workshopLoading.value = false
-  }
-}
-
-onBeforeUnmount(() => {
-  stopStreamTrial()
-})
-
 onMounted(() => {
   fetchModels()
 })
@@ -481,21 +295,18 @@ onMounted(() => {
       <div class="space-y-1">
         <div class="flex items-center gap-2.5 flex-wrap">
           <h2 class="text-lg font-bold m-0" style="color: var(--tavern-text-primary)">
-            OpenAI 兼容模型与 Demo Mock 网关
+            OpenAI 兼容模型配置
           </h2>
           <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold tavern-badge-gold">
             AES-GCM 密钥加密保管
           </span>
         </div>
         <p class="text-sm m-0" style="color: var(--tavern-text-secondary)">
-          配置 DeepSeek、OpenAI、硅基流动或本地 Ollama 等 OpenAI 兼容接口；服务端以 AES-GCM 加密存储密钥并仅展示脱敏摘要，内置免 Key Demo Mock 网关可直接验证流式输出与 RPG 状态块。
+          配置 DeepSeek、OpenAI、硅基流动或本地 Ollama 等 OpenAI 兼容接口；服务端以 AES-GCM 加密存储密钥并仅展示脱敏摘要，支持一键连通性测试与默认模型切换。
         </p>
       </div>
 
       <div class="flex flex-wrap items-center gap-2.5 shrink-0">
-        <el-button plain :icon="MagicStick" @click="openTrialModal()">
-          Demo Mock 试跑验证
-        </el-button>
         <el-button type="primary" :icon="Plus" @click="openCreateModal">
           添加模型配置
         </el-button>
@@ -521,10 +332,10 @@ onMounted(() => {
       </div>
       <div>
         <h3 class="text-base font-semibold m-0" style="color: var(--tavern-text-primary)">
-          尚未获取到可用模型配置
+          尚未配置任何模型
         </h3>
         <p class="text-sm m-0 mt-1.5" style="color: var(--tavern-text-secondary)">
-          点击下方按钮添加你的首个 OpenAI 兼容模型，或刷新以初始化内置 Demo Mock 演示网关。
+          点击下方按钮添加你的首个 OpenAI 兼容模型配置（如 DeepSeek、OpenAI、硅基流动或本地 Ollama）。
         </p>
       </div>
       <div class="flex justify-center gap-2">
@@ -556,17 +367,6 @@ onMounted(() => {
                   <el-icon :size="12"><StarFilled /></el-icon>
                   默认模型
                 </span>
-                <span
-                  v-if="item.isBuiltinMock"
-                  class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border"
-                  style="
-                    background: rgba(52, 211, 153, 0.12);
-                    color: #6ee7b7;
-                    border-color: rgba(52, 211, 153, 0.28);
-                  "
-                >
-                  内置免 Key 演示网关
-                </span>
               </div>
 
               <div class="flex items-center gap-2 flex-wrap text-xs" style="color: var(--tavern-text-muted)">
@@ -589,14 +389,6 @@ onMounted(() => {
             <div class="flex items-center justify-between gap-3">
               <span class="shrink-0" style="color: var(--tavern-text-muted)">接入端点</span>
               <span
-                v-if="item.isBuiltinMock"
-                class="font-medium truncate"
-                style="color: var(--tavern-text-secondary)"
-              >
-                内置免 Key 演示网关（{{ item.baseUrl }}）
-              </span>
-              <span
-                v-else
                 class="font-mono truncate"
                 style="color: var(--tavern-text-secondary)"
                 :title="item.baseUrl"
@@ -713,16 +505,6 @@ onMounted(() => {
             <span v-else class="text-xs font-medium px-1.5" style="color: var(--tavern-accent-bright)">
               当前默认
             </span>
-
-            <el-button
-              v-if="item.isBuiltinMock"
-              size="small"
-              plain
-              :icon="MagicStick"
-              @click="openTrialModal(item.id)"
-            >
-              试跑验证
-            </el-button>
           </div>
 
           <div class="flex items-center gap-1.5">
@@ -734,8 +516,7 @@ onMounted(() => {
               plain
               type="danger"
               :icon="Delete"
-              :disabled="item.isBuiltinMock"
-              :title="item.isBuiltinMock ? '内置 Demo Mock 模型方案不可删除' : '删除配置'"
+              title="删除配置"
               @click="handleDelete(item)"
             >
               删除
@@ -748,30 +529,12 @@ onMounted(() => {
     <!-- Create / Edit Model Dialog -->
     <el-dialog
       v-model="dialogVisible"
-      :title="
-        editingModel === null
-          ? '添加 OpenAI 兼容模型配置'
-          : isEditingBuiltinMock
-            ? '编辑内置 Demo Mock 配置'
-            : '编辑模型配置'
-      "
+      :title="editingModel === null ? '添加 OpenAI 兼容模型配置' : '编辑模型配置'"
       width="620px"
       destroy-on-close
     >
       <div class="space-y-4">
-        <div
-          v-if="isEditingBuiltinMock"
-          class="rounded-xl px-3.5 py-2.5 text-xs border"
-          style="
-            background: var(--tavern-accent-soft);
-            border-color: var(--tavern-border);
-            color: var(--tavern-accent-bright);
-          "
-        >
-          内置 Demo Mock 演示网关的 Base URL、Model Name 与免 Key 凭据由系统锁定，你仍可调整显示名称、采样参数及默认状态。
-        </div>
-
-        <div v-else-if="editingModel === null" class="flex items-center gap-2 flex-wrap">
+        <div v-if="editingModel === null" class="flex items-center gap-2 flex-wrap">
           <span class="text-xs" style="color: var(--tavern-text-muted)">快速填入模板：</span>
           <el-button
             v-for="preset in ENDPOINT_PRESETS"
@@ -803,17 +566,15 @@ onMounted(() => {
               <el-input
                 v-model="modelForm.modelName"
                 maxlength="128"
-                :disabled="isEditingBuiltinMock"
                 placeholder="例如：deepseek-chat / gpt-4o-mini"
               />
             </el-form-item>
           </div>
 
-          <el-form-item label="Base URL" prop="baseUrl" :required="!isEditingBuiltinMock">
+          <el-form-item label="Base URL" prop="baseUrl" required>
             <el-input
               v-model="modelForm.baseUrl"
               maxlength="512"
-              :disabled="isEditingBuiltinMock"
               placeholder="例如：https://api.deepseek.com/v1"
             />
           </el-form-item>
@@ -825,13 +586,8 @@ onMounted(() => {
               show-password
               autocomplete="new-password"
               maxlength="512"
-              :disabled="isEditingBuiltinMock"
               :placeholder="
-                isEditingBuiltinMock
-                  ? '内置 Demo Mock 免 Key 无需填写'
-                  : editingModel !== null
-                    ? '留空则保持原密钥不变'
-                    : '请输入你的 API Key'
+                editingModel !== null ? '留空则保持原密钥不变' : '请输入你的 API Key'
               "
             />
           </el-form-item>
@@ -934,220 +690,6 @@ onMounted(() => {
           <el-button type="primary" :loading="dialogSaving" @click="submitModel">
             {{ editingModel === null ? '创建配置' : '保存修改' }}
           </el-button>
-        </div>
-      </template>
-    </el-dialog>
-
-    <!-- Demo Mock / Unified Gateway Live Trial Modal -->
-    <el-dialog
-      v-model="trialVisible"
-      title="统一 LLM 网关 & Demo Mock 试跑验证"
-      width="760px"
-      destroy-on-close
-      @closed="stopStreamTrial"
-    >
-      <div class="space-y-4">
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div class="flex-1">
-            <div class="text-xs mb-1" style="color: var(--tavern-text-muted)">选择试跑模型</div>
-            <el-select v-model="trialModelId" class="w-full" placeholder="默认使用当前默认模型">
-              <el-option
-                v-for="m in models"
-                :key="m.id"
-                :label="`${m.name}${m.isBuiltinMock ? ' [内置免 Key]' : ''}${m.isDefault ? ' (默认)' : ''}`"
-                :value="m.id"
-              />
-            </el-select>
-          </div>
-
-          <div class="flex items-center gap-1.5 pt-4 sm:pt-5">
-            <el-button
-              size="small"
-              :type="trialTab === 'stream' ? 'primary' : 'default'"
-              @click="trialTab = 'stream'"
-            >
-              SSE 流式对话与 RPG 状态块
-            </el-button>
-            <el-button
-              size="small"
-              :type="trialTab === 'workshop' ? 'primary' : 'default'"
-              @click="trialTab = 'workshop'"
-            >
-              灵感工坊草稿 JSON
-            </el-button>
-          </div>
-        </div>
-
-        <!-- Stream Chat Trial -->
-        <div v-if="trialTab === 'stream'" class="space-y-3.5">
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <div class="text-xs mb-1" style="color: var(--tavern-text-secondary)">角色名</div>
-              <el-input v-model="streamCharacterName" placeholder="角色名称" />
-            </div>
-            <div class="flex items-end pb-1">
-              <el-switch
-                v-model="streamIncludeRpgSchema"
-                active-text="附带示例 RPG Schema（触发好感度与里程碑）"
-              />
-            </div>
-          </div>
-
-          <div>
-            <div class="text-xs mb-1" style="color: var(--tavern-text-secondary)">玩家输入消息</div>
-            <el-input
-              v-model="streamPrompt"
-              type="textarea"
-              :rows="2"
-              placeholder="输入一段测试对话..."
-            />
-          </div>
-
-          <div class="flex items-center justify-between gap-2">
-            <div class="flex items-center gap-2">
-              <el-button
-                type="primary"
-                :icon="VideoPlay"
-                :loading="streamRunning"
-                @click="runStreamTrial"
-              >
-                开始流式试跑
-              </el-button>
-              <el-button
-                v-if="streamRunning"
-                plain
-                type="danger"
-                :icon="CircleClose"
-                @click="stopStreamTrial"
-              >
-                停止
-              </el-button>
-            </div>
-            <span class="text-xs font-medium" style="color: var(--tavern-text-muted)">
-              状态：{{
-                streamStatus === 'idle'
-                  ? '待命'
-                  : streamStatus === 'streaming'
-                    ? 'SSE 流式接收中...'
-                    : streamStatus === 'done'
-                      ? '流式完成'
-                      : '发生错误'
-              }}
-            </span>
-          </div>
-
-          <div
-            v-if="streamError"
-            class="rounded-xl p-3 text-xs border"
-            style="
-              background: rgba(239, 68, 68, 0.12);
-              border-color: rgba(239, 68, 68, 0.32);
-              color: #fca5a5;
-            "
-          >
-            {{ streamError }}
-          </div>
-
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <div
-              class="rounded-xl p-3.5 border space-y-2 min-h-40"
-              style="background: rgba(0, 0, 0, 0.2); border-color: var(--tavern-border-subtle)"
-            >
-              <div class="text-xs font-semibold" style="color: var(--tavern-accent-bright)">
-                流式正文输出（已剥离 RPG 标记）
-              </div>
-              <div
-                class="text-sm leading-relaxed whitespace-pre-wrap"
-                style="color: var(--tavern-text-primary)"
-              >
-                {{ streamProse || '点击「开始流式试跑」查看实时 CHUNK 分片输出...' }}
-              </div>
-            </div>
-
-            <div
-              class="rounded-xl p-3.5 border space-y-2 min-h-40 overflow-auto max-h-64"
-              style="background: rgba(0, 0, 0, 0.2); border-color: var(--tavern-border-subtle)"
-            >
-              <div class="text-xs font-semibold" style="color: var(--tavern-accent-bright)">
-                尾部 RPG_STATE 结构化事件
-              </div>
-              <pre
-                v-if="streamRpgState"
-                class="text-xs m-0 font-mono whitespace-pre-wrap break-all"
-                style="color: var(--tavern-text-secondary)"
-              >{{ JSON.stringify(streamRpgState, null, 2) }}</pre>
-              <div v-else class="text-xs" style="color: var(--tavern-text-muted)">
-                等待流式尾部 RPG_STATE 事件...
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Workshop Draft Trial -->
-        <div v-else class="space-y-3.5">
-          <div>
-            <div class="text-xs mb-1" style="color: var(--tavern-text-secondary)">灵感提示词</div>
-            <el-input
-              v-model="workshopPrompt"
-              type="textarea"
-              :rows="2"
-              placeholder="描述你想生成的角色与世界观灵感..."
-            />
-          </div>
-
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <div class="text-xs mb-1" style="color: var(--tavern-text-secondary)">题材标签（逗号分隔）</div>
-              <el-input v-model="workshopTagsInput" placeholder="奇幻, 悬疑, 治愈" />
-            </div>
-            <div>
-              <div class="text-xs mb-1" style="color: var(--tavern-text-secondary)">文风偏好</div>
-              <el-input v-model="workshopStyleHint" placeholder="细腻抒情 / 硬核跑团" />
-            </div>
-          </div>
-
-          <div>
-            <el-button
-              type="primary"
-              :icon="MagicStick"
-              :loading="workshopLoading"
-              @click="runWorkshopTrial"
-            >
-              生成结构化草稿 JSON
-            </el-button>
-          </div>
-
-          <div
-            v-if="workshopError"
-            class="rounded-xl p-3 text-xs border"
-            style="
-              background: rgba(239, 68, 68, 0.12);
-              border-color: rgba(239, 68, 68, 0.32);
-              color: #fca5a5;
-            "
-          >
-            {{ workshopError }}
-          </div>
-
-          <div
-            class="rounded-xl p-3.5 border max-h-72 overflow-auto"
-            style="background: rgba(0, 0, 0, 0.2); border-color: var(--tavern-border-subtle)"
-          >
-            <pre
-              v-if="workshopDraftJson"
-              class="text-xs m-0 font-mono whitespace-pre-wrap break-words"
-              style="color: var(--tavern-text-secondary)"
-            >{{ workshopDraftJson }}</pre>
-            <div v-else class="text-xs" style="color: var(--tavern-text-muted)">
-              点击「生成结构化草稿 JSON」验证 Demo Mock 或兼容模型返回的角色卡与世界书草案。
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <template #footer>
-        <div class="flex justify-end">
-          <el-button @click="trialVisible = false">关闭</el-button>
         </div>
       </template>
     </el-dialog>

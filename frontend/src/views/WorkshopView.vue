@@ -115,11 +115,9 @@ const hasDraft = ref(false)
 const createWorldbook = ref(true)
 const draftMeta = reactive<{
   usedModelName: string
-  isBuiltinMock: boolean
   repaired: boolean
 }>({
   usedModelName: '',
-  isBuiltinMock: false,
   repaired: false
 })
 
@@ -144,10 +142,6 @@ const polishDialog = reactive<{
 // Commit success dialog state
 const commitSuccessVisible = ref(false)
 const committedResult = ref<WorkshopCommitResponse | null>(null)
-
-const selectedModel = computed(() =>
-  models.value.find((m) => m.id === wizard.modelConfigId) ?? null
-)
 
 const templateChoices = computed(() => {
   const romance = rpgTemplates.value.find((t) => t.templateKey === 'romance_sim')
@@ -326,7 +320,6 @@ async function handleGenerateDraft() {
     }
 
     draftMeta.usedModelName = res.usedModelName
-    draftMeta.isBuiltinMock = res.isBuiltinMock
     draftMeta.repaired = res.repaired
     createWorldbook.value = true
     hasDraft.value = true
@@ -630,7 +623,7 @@ onMounted(() => {
             一句话脑洞，一键生成「角色卡 + RPG 规则 + 世界书」
           </h2>
           <p class="text-sm m-0" style="color: var(--tavern-text-secondary)">
-            支持选用内置免 Key Demo Mock 模型或任意已配置的 OpenAI 兼容模型；生成后可自由编辑、逐字段 AI 润色，并在单事务中一键入库自动绑定。
+            基于已配置的 OpenAI 兼容模型一键联合生成结构化草稿；生成后可自由编辑、逐字段 AI 润色，并在单事务中一键入库自动绑定。
           </p>
         </div>
 
@@ -853,9 +846,9 @@ onMounted(() => {
         <div class="lg:col-span-5">
           <div class="flex items-center justify-between mb-1.5">
             <span class="text-xs font-semibold" style="color: var(--tavern-text-secondary)">
-              选择创作模型（支持 Demo Mock 免 Key）
+              选择创作模型
             </span>
-            <el-button link size="small" type="primary" :icon="Setting" @click="router.push('/settings')">
+            <el-button link size="small" type="primary" :icon="Setting" @click="router.push('/settings?tab=models')">
               管理模型
             </el-button>
           </div>
@@ -863,19 +856,19 @@ onMounted(() => {
             v-model="wizard.modelConfigId"
             :loading="modelsLoading"
             class="w-full!"
-            placeholder="请选择生成模型"
+            placeholder="请选择已配置的模型"
             data-testid="workshop-model-select"
           >
             <el-option
               v-for="m in models"
               :key="m.id"
-              :label="m.isBuiltinMock ? `${m.name}（内置 Demo Mock · 免 Key）` : `${m.name} (${m.modelName})`"
+              :label="`${m.name} (${m.modelName})`"
               :value="m.id"
             >
               <div class="flex items-center justify-between gap-2">
                 <span class="truncate">{{ m.name }}</span>
                 <span class="text-xs opacity-75 shrink-0">
-                  {{ m.isBuiltinMock ? '内置 Demo Mock' : m.modelName }}
+                  {{ m.modelName }}
                 </span>
               </div>
             </el-option>
@@ -909,12 +902,15 @@ onMounted(() => {
       </div>
 
       <div
-        v-if="selectedModel?.isBuiltinMock"
+        v-if="!modelsLoading && models.length === 0"
         class="text-xs flex items-center gap-2"
         style="color: var(--tavern-text-muted)"
       >
-        <span class="px-2 py-0.5 rounded-full tavern-badge-gold text-[11px]">Demo Mock</span>
-        <span>当前选用内置免 Key 演示模型，无需外部 API Key 即可完整生成结构化角色卡、RPG 规则与 4 条世界书词条。</span>
+        <span>尚未配置可用模型，请先前往</span>
+        <el-button link size="small" type="primary" @click="router.push('/settings?tab=models')">
+          模型与人设设置
+        </el-button>
+        <span>添加 OpenAI 兼容模型配置。</span>
       </div>
     </section>
 
@@ -936,7 +932,7 @@ onMounted(() => {
               可编辑联合草稿 · {{ draftCharacter.name || '未命名角色' }}
             </h3>
             <span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold tavern-badge-gold">
-              {{ draftMeta.usedModelName }}{{ draftMeta.isBuiltinMock ? ' · Mock' : '' }}
+              {{ draftMeta.usedModelName }}
             </span>
             <span
               v-if="draftMeta.repaired"

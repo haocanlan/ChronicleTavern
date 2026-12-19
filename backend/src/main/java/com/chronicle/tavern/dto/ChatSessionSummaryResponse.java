@@ -15,7 +15,6 @@ public record ChatSessionSummaryResponse(
         Long modelConfigId,
         String modelConfigName,
         String modelName,
-        boolean isBuiltinMock,
         Long currentNodeId,
         String lastMessagePreview,
         String lastMessageStatus,

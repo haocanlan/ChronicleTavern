@@ -16,7 +16,6 @@ public record ModelConfigResponse(
         boolean hasApiKey,
         String modelName,
         SamplingParams samplingParams,
-        boolean isBuiltinMock,
         boolean isDefault,
         @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
         LocalDateTime createdAt,
@@ -44,7 +43,6 @@ public record ModelConfigResponse(
                 hasKey,
                 entity.getModelName(),
                 parsedParams,
-                Boolean.TRUE.equals(entity.getIsBuiltinMock()),
                 Boolean.TRUE.equals(entity.getIsDefault()),
                 entity.getCreatedAt(),
                 entity.getUpdatedAt()

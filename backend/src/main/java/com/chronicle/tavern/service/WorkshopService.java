@@ -86,7 +86,6 @@ public class WorkshopService {
                 worldbookDraft,
                 config.getId(),
                 config.getName(),
-                Boolean.TRUE.equals(config.getIsBuiltinMock()),
                 parsed.repaired()
         );
     }
@@ -121,8 +120,7 @@ public class WorkshopService {
                 originalValue,
                 polished,
                 config.getId(),
-                config.getName(),
-                Boolean.TRUE.equals(config.getIsBuiltinMock())
+                config.getName()
         );
     }
 

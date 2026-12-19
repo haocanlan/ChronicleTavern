@@ -38,115 +38,27 @@ class WorkshopIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void demoMockWorkshopGeneratesCompleteDraftsAcrossTemplatesAndPolishesFields() throws Exception {
-        TestUserSession user = registerUser("ws_demo_user", "pass1234", "灵感旅人");
+    void workshopRequiresConfiguredModelWhenNoModelExists() throws Exception {
+        TestUserSession user = registerUser("ws_no_model_user", "pass1234", "无模型旅人");
 
-        // 1. Generate with Demo Mock + romance_sim template
-        MvcResult romanceRes = mockMvc.perform(post("/api/workshop/generate")
+        mockMvc.perform(post("/api/workshop/generate")
                         .header("Authorization", user.bearerHeader())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "idea", "失忆的银月占星师在琥珀酒馆守护破碎星图",
                                 "tags", List.of("奇幻", "恋爱"),
-                                "personalityKeywords", List.of("外冷内热", "神秘优雅", "暗藏温柔"),
-                                "rpgTemplateKey", "romance_sim",
-                                "styleHint", "细腻奇幻酒馆叙事"
+                                "rpgTemplateKey", "romance_sim"
                         ))))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.isBuiltinMock").value(true))
-                .andExpect(jsonPath("$.data.repaired").value(false))
-                .andExpect(jsonPath("$.data.characterCard.name").isNotEmpty())
-                .andExpect(jsonPath("$.data.characterCard.firstMessage").isNotEmpty())
-                .andExpect(jsonPath("$.data.characterCard.rpgSchema.enabled").value(true))
-                .andExpect(jsonPath("$.data.characterCard.rpgSchema.mode").value("ROMANCE"))
-                .andExpect(jsonPath("$.data.characterCard.rpgSchema.stats.length()").value(3))
-                .andExpect(jsonPath("$.data.characterCard.rpgSchema.triggerRules.length()").value(3))
-                .andExpect(jsonPath("$.data.worldbook.title").isNotEmpty())
-                .andExpect(jsonPath("$.data.worldbook.entries.length()").value(4))
-                .andReturn();
+                .andExpect(status().isBadRequest());
 
-        JsonNode romanceData = objectMapper.readTree(romanceRes.getResponse().getContentAsString(StandardCharsets.UTF_8))
-                .path("data");
-        assertThat(romanceData.path("characterCard").path("personality").asText()).contains("外冷内热");
-        assertThat(romanceData.path("characterCard").path("rpgSchema").path("triggerRules").size()).isBetween(2, 3);
-        assertThat(romanceData.path("worldbook").path("entries").size()).isBetween(3, 5);
-
-        // Verify worldbook entries mix CONSTANT and KEYWORD with non-empty keywords for KEYWORD entries
-        int constantCount = 0;
-        int keywordCount = 0;
-        for (JsonNode entry : romanceData.path("worldbook").path("entries")) {
-            String mode = entry.path("triggerMode").asText();
-            if ("CONSTANT".equals(mode)) {
-                constantCount++;
-            } else if ("KEYWORD".equals(mode)) {
-                keywordCount++;
-                assertThat(entry.path("keywords").size()).isGreaterThan(0);
-            }
-        }
-        assertThat(constantCount).isGreaterThanOrEqualTo(1);
-        assertThat(keywordCount).isGreaterThanOrEqualTo(2);
-
-        // 2. Generate with Demo Mock + trpg_adventure template
-        mockMvc.perform(post("/api/workshop/generate")
-                        .header("Authorization", user.bearerHeader())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of(
-                                "idea", "旧港雾都的炼金调查员追查沉船禁忌秘闻",
-                                "tags", List.of("跑团", "克苏鲁"),
-                                "personalityKeywords", List.of("冷静理性", "毒舌"),
-                                "rpgTemplateKey", "trpg_adventure"
-                        ))))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.characterCard.rpgSchema.enabled").value(true))
-                .andExpect(jsonPath("$.data.characterCard.rpgSchema.mode").value("TRPG"))
-                .andExpect(jsonPath("$.data.characterCard.rpgSchema.stats.length()").value(4))
-                .andExpect(jsonPath("$.data.characterCard.rpgSchema.triggerRules.length()").value(3))
-                .andExpect(jsonPath("$.data.worldbook.entries.length()").value(4));
-
-        // 3. Demo Mock single-field polish for firstMessage & worldbook entry content
-        String origFirstMsg = romanceData.path("characterCard").path("firstMessage").asText();
-        MvcResult polishFirstRes = mockMvc.perform(post("/api/workshop/polish")
+        mockMvc.perform(post("/api/workshop/polish")
                         .header("Authorization", user.bearerHeader())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "fieldPath", "characterCard.firstMessage",
-                                "fieldLabel", "开场白",
-                                "currentValue", origFirstMsg,
-                                "instruction", "增加雨夜酒馆氛围与眼神拉扯",
-                                "context", Map.of(
-                                        "characterName", romanceData.path("characterCard").path("name").asText(),
-                                        "tags", List.of("奇幻", "恋爱")
-                                )
+                                "currentValue", "你好"
                         ))))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.fieldPath").value("characterCard.firstMessage"))
-                .andExpect(jsonPath("$.data.isBuiltinMock").value(true))
-                .andExpect(jsonPath("$.data.polishedValue").isNotEmpty())
-                .andReturn();
-        String polishedFirst = objectMapper.readTree(polishFirstRes.getResponse().getContentAsString(StandardCharsets.UTF_8))
-                .path("data").path("polishedValue").asText();
-        assertThat(polishedFirst).isNotEqualTo(origFirstMsg);
-        assertThat(polishedFirst).contains("雨夜酒馆氛围");
-
-        MvcResult polishEntryRes = mockMvc.perform(post("/api/workshop/polish")
-                        .header("Authorization", user.bearerHeader())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of(
-                                "fieldPath", "worldbookEntry.content",
-                                "fieldLabel", "世界书词条正文",
-                                "currentValue", "星纹信物记录着古老契约。",
-                                "instruction", "补充隐秘伏笔",
-                                "context", Map.of(
-                                        "characterName", romanceData.path("characterCard").path("name").asText(),
-                                        "entryTitle", "关键信物与尘封约定"
-                                )
-                        ))))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.polishedValue").isNotEmpty())
-                .andReturn();
-        String polishedEntry = objectMapper.readTree(polishEntryRes.getResponse().getContentAsString(StandardCharsets.UTF_8))
-                .path("data").path("polishedValue").asText();
-        assertThat(polishedEntry).contains("关键信物与尘封约定").contains("补充隐秘伏笔");
+                .andExpect(status().isBadRequest());
     }
 
     @Test
@@ -277,7 +189,6 @@ class WorkshopIntegrationTest extends AbstractIntegrationTest {
                                 "rpgTemplateKey", "trpg_adventure"
                         ))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.isBuiltinMock").value(false))
                 .andExpect(jsonPath("$.data.repaired").value(true))
                 .andExpect(jsonPath("$.data.characterCard.name").value("霓虹医师·零"))
                 .andExpect(jsonPath("$.data.characterCard.rpgSchema.stats.length()").value(2))
@@ -319,7 +230,6 @@ class WorkshopIntegrationTest extends AbstractIntegrationTest {
                                 "context", Map.of("characterName", "霓虹医师·零")
                         ))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.isBuiltinMock").value(false))
                 .andExpect(jsonPath("$.data.polishedValue").value("冷白的手术灯骤然亮起，零摘下沾着机油的手套冷冷睨你一眼：「把冒烟的义肢搭上台面——撑过今晚，你欠我一个真相。」"));
 
         // 3. Unparseable upstream output returns 502 Bad Gateway gracefully
@@ -348,8 +258,75 @@ class WorkshopIntegrationTest extends AbstractIntegrationTest {
     @Test
     void commitDraftCreatesCharacterAndBoundWorldbookAtomicallyAndRollsBackOnError() throws Exception {
         TestUserSession user = registerUser("ws_commit_user", "pass1234", "入库测试员");
+        WireMockServer wm = startWireMock();
+        String apiKey = "sk-workshop-commit-key-123456";
 
-        // 1. Generate a draft via Demo Mock
+        mockMvc.perform(post("/api/models")
+                        .header("Authorization", user.bearerHeader())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "name", "WireMock Commit LLM",
+                                "baseUrl", wm.baseUrl() + "/v1",
+                                "apiKey", apiKey,
+                                "modelName", "gpt-commit-test",
+                                "isDefault", true
+                        ))))
+                .andExpect(status().isCreated());
+
+        String draftJson = """
+                {
+                  "characterCard": {
+                    "name": "沈清晏",
+                    "description": "古风书院禁书阁主，表面毒舌冷峻，实则暗中护短。",
+                    "personality": "毒舌、护短、外冷内热",
+                    "scenario": "青崖书院禁书阁，雨打竹林。",
+                    "firstMessage": "私闯禁书阁者按院规处置——不过看你手里拿的是残卷，先坐下吧。",
+                    "exampleDialogue": "<START>\\n{{user}}: 师姐，这本残卷能借我吗？\\n{{char}}: 借？拿你的悟性来换。",
+                    "systemPrompt": "保持古风书院悬疑氛围与角色反差感。",
+                    "tags": ["古风", "悬疑"],
+                    "rpgSchema": {
+                      "enabled": true,
+                      "mode": "ROMANCE",
+                      "templateKey": "romance_sim",
+                      "stats": [
+                        {"key": "affection", "label": "好感度", "initialValue": 30, "minValue": 0, "maxValue": 100},
+                        {"key": "trust", "label": "信赖度", "initialValue": 25, "minValue": 0, "maxValue": 100},
+                        {"key": "mood", "label": "心情值", "initialValue": 60, "minValue": 0, "maxValue": 100}
+                      ],
+                      "statusTags": ["初入禁书阁"],
+                      "initialItems": ["青崖玉牌"],
+                      "triggerRules": [
+                        {"id": "r1", "name": "心防松动", "enabled": true, "triggerMode": "ONCE", "condition": {"type": "STAT_COMPARE", "statKey": "affection", "operator": ">=", "targetValue": 60}, "milestoneTitle": "雨夜赠卷", "hiddenPersonaInjection": "语气柔和，主动指点秘录线索。"},
+                        {"id": "r2", "name": "深厚信赖", "enabled": true, "triggerMode": "ONCE", "condition": {"type": "STAT_COMPARE", "statKey": "trust", "operator": ">=", "targetValue": 70}, "milestoneTitle": "禁阁密钥", "hiddenPersonaInjection": "交付禁书阁内室钥匙。"},
+                        {"id": "r3", "name": "情绪波动", "enabled": true, "triggerMode": "DYNAMIC", "condition": {"type": "STAT_COMPARE", "statKey": "mood", "operator": "<=", "targetValue": 30}, "milestoneTitle": "冷霜微起", "hiddenPersonaInjection": "言辞更加犀利警惕。"}
+                      ]
+                    }
+                  },
+                  "worldbook": {
+                    "title": "青崖书院秘录",
+                    "description": "青崖书院禁书阁与古卷谜案设定集。",
+                    "tags": ["古风", "悬疑"],
+                    "entries": [
+                      {"title": "书院总纲", "triggerMode": "CONSTANT", "keywords": [], "content": "青崖书院藏有前朝秘史，禁书阁由阁主独掌。", "priority": 100, "enabled": true},
+                      {"title": "青崖玉牌", "triggerMode": "KEYWORD", "keywords": ["玉牌", "令牌"], "content": "出入禁书阁的唯一凭证。", "priority": 90, "enabled": true},
+                      {"title": "残卷谜案", "triggerMode": "KEYWORD", "keywords": ["残卷", "秘录"], "content": "二十年前失踪的半卷典籍牵涉书院旧案。", "priority": 85, "enabled": true},
+                      {"title": "竹林密道", "triggerMode": "KEYWORD", "keywords": ["竹林", "密道"], "content": "禁书阁后院竹林隐藏通往山谷的石阶。", "priority": 80, "enabled": true}
+                    ]
+                  }
+                }
+                """;
+        wm.stubFor(WireMock.post(WireMock.urlEqualTo("/v1/chat/completions"))
+                .willReturn(WireMock.aResponse()
+                        .withStatus(200)
+                        .withHeader("Content-Type", "application/json")
+                        .withBody(objectMapper.writeValueAsString(Map.of(
+                                "id", "chatcmpl-ws-commit",
+                                "choices", List.of(Map.of(
+                                        "message", Map.of("role", "assistant", "content", draftJson)
+                                ))
+                        )))));
+
+        // 1. Generate a draft via default OpenAI-compatible model (WireMock)
         MvcResult genRes = mockMvc.perform(post("/api/workshop/generate")
                         .header("Authorization", user.bearerHeader())
                         .contentType(MediaType.APPLICATION_JSON)

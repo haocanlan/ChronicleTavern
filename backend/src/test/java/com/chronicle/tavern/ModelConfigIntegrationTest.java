@@ -45,89 +45,63 @@ class ModelConfigIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void builtinDemoMockProvisioningProtectionAndUpdatePreservation() throws Exception {
-        TestUserSession user = registerUser("mock_user", "pass1234", "酒馆旅人");
+    void emptyModelListAndNoConfiguredModelReturnsHelpfulBadRequest() throws Exception {
+        TestUserSession user = registerUser("empty_model_user", "pass1234", "酒馆旅人");
 
-        // Lazy provisioning on first GET /api/models (idempotent)
-        MvcResult firstList = mockMvc.perform(get("/api/models")
-                        .header("Authorization", user.bearerHeader()))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.length()").value(1))
-                .andExpect(jsonPath("$.data[0].isBuiltinMock").value(true))
-                .andExpect(jsonPath("$.data[0].isDefault").value(true))
-                .andExpect(jsonPath("$.data[0].apiKeyMasked").value("内置免 Key"))
-                .andExpect(jsonPath("$.data[0].hasApiKey").value(false))
-                .andExpect(jsonPath("$.data[0].baseUrl").value("mock://chronicle-tavern/v1"))
-                .andExpect(jsonPath("$.data[0].modelName").value("chronicle-demo-mock-v1"))
-                .andReturn();
-
-        Long mockId = objectMapper.readTree(firstList.getResponse().getContentAsString(StandardCharsets.UTF_8))
-                .path("data").get(0).path("id").asLong();
-
-        // Calling GET /api/models again does not duplicate Demo Mock
+        // Fresh user starts with an empty model list (no virtual built-in mock model)
         mockMvc.perform(get("/api/models")
                         .header("Authorization", user.bearerHeader()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.length()").value(1))
-                .andExpect(jsonPath("$.data[0].id").value(mockId));
+                .andExpect(jsonPath("$.data.length()").value(0));
 
-        // Built-in Demo Mock cannot be deleted (400)
-        mockMvc.perform(delete("/api/models/{id}", mockId)
-                        .header("Authorization", user.bearerHeader()))
-                .andExpect(status().isBadRequest());
-
-        // Built-in Demo Mock update allows name & samplingParams while preserving mock constants
-        Map<String, Object> updateMockBody = new LinkedHashMap<>();
-        updateMockBody.put("name", "我的演示网关");
-        updateMockBody.put("baseUrl", "https://attacker.example.com/v1");
-        updateMockBody.put("apiKey", "sk-should-be-ignored");
-        updateMockBody.put("modelName", "gpt-hacked");
-        updateMockBody.put("samplingParams", Map.of(
-                "temperature", 0.55,
-                "topP", 0.85,
-                "maxTokens", 1024
-        ));
-        updateMockBody.put("isDefault", false); // Only 1 config -> remains default
-
-        MvcResult updateRes = mockMvc.perform(put("/api/models/{id}", mockId)
+        // Calling gateway endpoints without any configured model returns 400
+        mockMvc.perform(post("/api/gateway/chat/stream")
                         .header("Authorization", user.bearerHeader())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(updateMockBody)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.name").value("我的演示网关"))
-                .andExpect(jsonPath("$.data.isBuiltinMock").value(true))
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "messages", List.of(Map.of("role", "user", "content", "你好"))
+                        ))))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/api/gateway/workshop/draft")
+                        .header("Authorization", user.bearerHeader())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "prompt", "银月森林的流浪魔药师"
+                        ))))
+                .andExpect(status().isBadRequest());
+
+        // Creating first model automatically sets it as default, and deleting it leaves list empty
+        MvcResult createRes = mockMvc.perform(post("/api/models")
+                        .header("Authorization", user.bearerHeader())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "name", "首个真实模型",
+                                "baseUrl", "https://api.example.com/v1",
+                                "apiKey", "sk-first-model-12345678",
+                                "modelName", "deepseek-chat",
+                                "isDefault", false
+                        ))))
+                .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.isDefault").value(true))
-                .andExpect(jsonPath("$.data.baseUrl").value("mock://chronicle-tavern/v1"))
-                .andExpect(jsonPath("$.data.modelName").value("chronicle-demo-mock-v1"))
-                .andExpect(jsonPath("$.data.apiKeyMasked").value("内置免 Key"))
-                .andExpect(jsonPath("$.data.hasApiKey").value(false))
-                .andExpect(jsonPath("$.data.samplingParams.temperature").value(0.55))
-                .andExpect(jsonPath("$.data.samplingParams.topP").value(0.85))
-                .andExpect(jsonPath("$.data.samplingParams.maxTokens").value(1024))
                 .andReturn();
+        Long firstId = objectMapper.readTree(createRes.getResponse().getContentAsString(StandardCharsets.UTF_8))
+                .path("data").path("id").asLong();
 
-        assertNoSecretDisclosure(updateRes.getResponse().getContentAsString(StandardCharsets.UTF_8), "sk-should-be-ignored");
+        mockMvc.perform(delete("/api/models/{id}", firstId)
+                        .header("Authorization", user.bearerHeader()))
+                .andExpect(status().isOk());
 
-        String storedCipher = jdbcTemplate.queryForObject(
-                "SELECT api_key_cipher FROM model_config WHERE id = ?",
-                String.class,
-                mockId
-        );
-        assertThat(storedCipher).isNull();
+        mockMvc.perform(get("/api/models")
+                        .header("Authorization", user.bearerHeader()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(0));
     }
 
     @Test
     void multiModelCrudAesGcmEncryptionNonDisclosureAndDefaultInvariants() throws Exception {
         TestUserSession user = registerUser("crypto_user", "pass1234", "加密测试员");
         String rawKey = "sk-chronicle-secret-1234567890abcd";
-
-        // Trigger lazy Demo Mock first
-        MvcResult initialList = mockMvc.perform(get("/api/models")
-                        .header("Authorization", user.bearerHeader()))
-                .andExpect(status().isOk())
-                .andReturn();
-        Long mockId = objectMapper.readTree(initialList.getResponse().getContentAsString(StandardCharsets.UTF_8))
-                .path("data").get(0).path("id").asLong();
 
         // Create Model A with rawKey (isDefault = true)
         MvcResult createARes = mockMvc.perform(post("/api/models")
@@ -145,7 +119,6 @@ class ModelConfigIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.data.name").value("主战 OpenAI"))
                 .andExpect(jsonPath("$.data.apiKeyMasked").value("sk-c****abcd"))
                 .andExpect(jsonPath("$.data.hasApiKey").value(true))
-                .andExpect(jsonPath("$.data.isBuiltinMock").value(false))
                 .andExpect(jsonPath("$.data.isDefault").value(true))
                 .andExpect(jsonPath("$.data.samplingParams.temperature").value(0.8))
                 .andExpect(jsonPath("$.data.samplingParams.topP").value(0.9))
@@ -193,7 +166,7 @@ class ModelConfigIntegrationTest extends AbstractIntegrationTest {
         MvcResult listRes = mockMvc.perform(get("/api/models")
                         .header("Authorization", user.bearerHeader()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.length()").value(3))
+                .andExpect(jsonPath("$.data.length()").value(2))
                 .andExpect(jsonPath("$.data[0].id").value(modelAId))
                 .andExpect(jsonPath("$.data[0].isDefault").value(true))
                 .andReturn();
@@ -251,7 +224,7 @@ class ModelConfigIntegrationTest extends AbstractIntegrationTest {
                 "SELECT api_key_cipher FROM model_config WHERE id = ?", String.class, modelAId);
         assertThat(cipherAAfterRotate).startsWith("v1:").isNotEqualTo(cipherA);
 
-        // PUT with isDefault=false on current default auto-promotes another config (preferring builtin mock)
+        // PUT with isDefault=false on current default auto-promotes another config (Model B)
         Map<String, Object> clearDefaultUpdate = new LinkedHashMap<>();
         clearDefaultUpdate.put("name", "主战 OpenAI Rotated");
         clearDefaultUpdate.put("baseUrl", "https://api.example.com/v1");
@@ -265,12 +238,12 @@ class ModelConfigIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.isDefault").value(false));
 
-        mockMvc.perform(get("/api/models/{id}", mockId)
+        mockMvc.perform(get("/api/models/{id}", modelBId)
                         .header("Authorization", user.bearerHeader()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.isDefault").value(true));
 
-        // PATCH /{id}/default switches default to Model B
+        // PATCH /{id}/default switches default back to Model A, then back to Model B
         MvcResult patchDefaultRes = mockMvc.perform(patch("/api/models/{id}/default", modelBId)
                         .header("Authorization", user.bearerHeader()))
                 .andExpect(status().isOk())
@@ -279,12 +252,12 @@ class ModelConfigIntegrationTest extends AbstractIntegrationTest {
                 .andReturn();
         assertNoSecretDisclosure(patchDefaultRes.getResponse().getContentAsString(StandardCharsets.UTF_8), rawKey);
 
-        // DELETE default Model B -> auto-promotes Demo Mock back to default
+        // DELETE default Model B -> auto-promotes Model A back to default
         mockMvc.perform(delete("/api/models/{id}", modelBId)
                         .header("Authorization", user.bearerHeader()))
                 .andExpect(status().isOk());
 
-        mockMvc.perform(get("/api/models/{id}", mockId)
+        mockMvc.perform(get("/api/models/{id}", modelAId)
                         .header("Authorization", user.bearerHeader()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.isDefault").value(true));
@@ -453,27 +426,11 @@ class ModelConfigIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void connectivityProbeCoversDemoMockAndAllWireMockPaths() throws Exception {
+    void connectivityProbeCoversAllWireMockPaths() throws Exception {
         TestUserSession user = registerUser("probe_user", "pass1234", "探活测试");
         WireMockServer wm = startWireMock();
         String baseUrl = wm.baseUrl() + "/v1";
         String apiKey = "sk-probe-wiremock-1234567890";
-
-        // 1. Demo Mock connectivity test
-        MvcResult listRes = mockMvc.perform(get("/api/models")
-                        .header("Authorization", user.bearerHeader()))
-                .andExpect(status().isOk())
-                .andReturn();
-        Long mockId = objectMapper.readTree(listRes.getResponse().getContentAsString(StandardCharsets.UTF_8))
-                .path("data").get(0).path("id").asLong();
-
-        mockMvc.perform(post("/api/models/{id}/test", mockId)
-                        .header("Authorization", user.bearerHeader()))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.success").value(true))
-                .andExpect(jsonPath("$.data.elapsedMs").value(0))
-                .andExpect(jsonPath("$.data.httpStatus").value(200))
-                .andExpect(jsonPath("$.data.errorType").value("DEMO_MOCK"));
 
         // Create WireMock-backed model config
         MvcResult createRes = mockMvc.perform(post("/api/models")
@@ -598,103 +555,10 @@ class ModelConfigIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void unifiedGatewaySupportsDemoMockAndWireMockSplitMarkerSseAndWorkshopDraft() throws Exception {
+    void unifiedGatewaySupportsWireMockSplitMarkerSseAndWorkshopDraft() throws Exception {
         TestUserSession user = registerUser("gateway_user", "pass1234", "网关旅人");
 
-        // 1. Demo Mock SSE stream (default model when modelConfigId is omitted)
-        Map<String, Object> demoStreamReq = Map.of(
-                "characterName", "琥珀酒馆老板娘",
-                "messages", List.of(
-                        Map.of("role", "system", "content", "你是酒馆老板娘"),
-                        Map.of("role", "user", "content", "我给你带了一份礼物和约定")
-                ),
-                "rpgSchema", Map.of(
-                        "enabled", true,
-                        "mode", "ROMANCE",
-                        "stats", List.of(Map.of(
-                                "key", "affection",
-                                "label", "好感度",
-                                "initialValue", 55,
-                                "minValue", 0,
-                                "maxValue", 100
-                        )),
-                        "triggerRules", List.of(Map.of(
-                                "id", "rule_aff_60",
-                                "name", "好感破冰",
-                                "enabled", true,
-                                "triggerMode", "ONCE",
-                                "condition", Map.of(
-                                        "type", "STAT_COMPARE",
-                                        "statKey", "affection",
-                                        "operator", ">=",
-                                        "targetValue", 60
-                                ),
-                                "milestoneTitle", "心防松动：微光下的坦白",
-                                "hiddenPersonaInjection", "语气更加温柔亲昵"
-                        ))
-                )
-        );
-
-        MvcResult demoAsync = mockMvc.perform(post("/api/gateway/chat/stream")
-                        .header("Authorization", user.bearerHeader())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(demoStreamReq)))
-                .andExpect(request().asyncStarted())
-                .andReturn();
-        demoAsync.getAsyncResult(10_000);
-
-        MvcResult demoSseResult = mockMvc.perform(asyncDispatch(demoAsync))
-                .andExpect(status().isOk())
-                .andReturn();
-
-        List<SseEventRecord> demoEvents = parseSseEvents(demoSseResult.getResponse().getContentAsString(StandardCharsets.UTF_8));
-        List<SseEventRecord> demoChunks = demoEvents.stream().filter(e -> "chunk".equals(e.name())).toList();
-        List<SseEventRecord> demoRpgStates = demoEvents.stream().filter(e -> "rpg_state".equals(e.name())).toList();
-        List<SseEventRecord> demoDones = demoEvents.stream().filter(e -> "done".equals(e.name())).toList();
-
-        assertThat(demoChunks).hasSizeGreaterThanOrEqualTo(4);
-        StringBuilder demoProse = new StringBuilder();
-        for (SseEventRecord chunk : demoChunks) {
-            JsonNode data = objectMapper.readTree(chunk.data());
-            String content = data.path("content").asText();
-            assertThat(content).doesNotContain("<!--RPG_STATE_START-->");
-            assertThat(content).doesNotContain("<!--RPG_STATE_END-->");
-            demoProse.append(content);
-        }
-        assertThat(demoProse.toString()).contains("琥珀酒馆老板娘");
-
-        assertThat(demoRpgStates).hasSize(1);
-        JsonNode demoRpgPayload = objectMapper.readTree(demoRpgStates.get(0).data());
-        assertThat(demoRpgPayload.path("rpgDelta").path("statChanges").path("affection").asInt()).isEqualTo(5);
-        assertThat(demoRpgPayload.path("rpgDelta").path("emotion").asText()).isEqualTo("shy");
-        assertThat(demoRpgPayload.path("rpgDelta").path("addTags").get(0).asText()).isEqualTo("心意微动");
-        assertThat(demoRpgPayload.path("rpgDelta").path("triggeredMilestones").get(0).path("milestoneTitle").asText())
-                .isEqualTo("心防松动：微光下的坦白");
-        assertThat(demoRpgPayload.path("rawBlock").asText())
-                .contains("<!--RPG_STATE_START-->")
-                .contains("<!--RPG_STATE_END-->");
-        assertThat(demoDones).hasSize(1);
-
-        // 2. Demo Mock Workshop Draft (structured JSON)
-        MvcResult demoDraftRes = mockMvc.perform(post("/api/gateway/workshop/draft")
-                        .header("Authorization", user.bearerHeader())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of(
-                                "prompt", "银月森林的流浪魔药师",
-                                "tags", List.of("奇幻", "炼金"),
-                                "styleHint", "温柔治愈"
-                        ))))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.characterCard.name").isNotEmpty())
-                .andExpect(jsonPath("$.data.characterCard.rpgSchema.enabled").value(true))
-                .andExpect(jsonPath("$.data.characterCard.rpgSchema.stats.length()").value(2))
-                .andExpect(jsonPath("$.data.characterCard.rpgSchema.triggerRules.length()").value(1))
-                .andExpect(jsonPath("$.data.worldbook.title").isNotEmpty())
-                .andExpect(jsonPath("$.data.worldbook.entries.length()").value(2))
-                .andReturn();
-        assertThat(demoDraftRes.getResponse().getContentAsString(StandardCharsets.UTF_8)).contains("银月森林");
-
-        // 3. WireMock OpenAI-compatible SSE stream with RPG markers split across delta boundaries
+        // 1. WireMock OpenAI-compatible SSE stream with RPG markers split across delta boundaries
         WireMockServer wm = startWireMock();
         String apiKey = "sk-wiremock-gateway-key-778899";
         MvcResult wmModelRes = mockMvc.perform(post("/api/models")

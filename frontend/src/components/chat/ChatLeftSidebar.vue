@@ -302,10 +302,10 @@ function formatShortTime(raw: string | null | undefined): string {
               <div class="flex items-center justify-between gap-2 h-full">
                 <span class="truncate text-xs">{{ model.name }}</span>
                 <span
-                  v-if="model.isBuiltinMock"
+                  v-if="model.isDefault"
                   class="inline-flex items-center text-[10px] leading-none px-1.5 py-0.5 rounded tavern-badge-gold shrink-0"
                 >
-                  Mock
+                  默认
                 </span>
               </div>
             </el-option>

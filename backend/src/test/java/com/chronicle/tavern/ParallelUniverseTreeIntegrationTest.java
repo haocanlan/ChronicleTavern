@@ -202,7 +202,8 @@ class ParallelUniverseTreeIntegrationTest extends AbstractIntegrationTest {
     @Test
     void nodeLabelingSubtreeDeletePreviewCascadeDeleteAndPointerRollback() throws Exception {
         TestUserSession user = registerUser("tree_delete_user", "pass1234", "剪枝旅人");
-        Long mockModelId = getBuiltinMockModelId(user);
+        WireMockServer wm = startWireMock();
+        Long wmModelId = createWireMockModel(user, "Tree Delete WM", wm.baseUrl() + "/v1", "sk-tree-delete-1234", "gpt-tree");
         Long charId = createCharacterWithRpg(
                 user,
                 "凯尔",
@@ -210,9 +211,14 @@ class ParallelUniverseTreeIntegrationTest extends AbstractIntegrationTest {
                 "炉火正旺，凯尔向你点头致意。",
                 buildTestRpgSchema(30, 100)
         );
-        JsonNode created = createSession(user, charId, mockModelId);
+        JsonNode created = createSession(user, charId, wmModelId);
         Long sessionId = created.path("session").path("id").asLong();
         Long rootId = created.path("messages").get(0).path("id").asLong();
+
+        stubOpenAiStream(wm, List.of(
+                "凯尔拨亮炉火，低声讲述着酒馆的旧事。",
+                "<rpg_state>{\"statChanges\":{\"affection\":5},\"emotion\":\"happy\"}</rpg_state>"
+        ));
 
         // Build branch A: root -> u1 -> a1 -> u2 -> a2 (4 nodes, 2 turns)
         JsonNode t1 = getEventJson(performSsePost(user, "/api/chat/sessions/" + sessionId + "/messages/stream",
@@ -305,7 +311,6 @@ class ParallelUniverseTreeIntegrationTest extends AbstractIntegrationTest {
 
         WireMockServer wm = startWireMock();
         Long wmModelId = createWireMockModel(owner, "Export Polish WM", wm.baseUrl() + "/v1", "sk-export-123456", "gpt-polish");
-        Long mockModelId = getBuiltinMockModelId(owner);
 
         Long charId = createCharacterWithRpg(
                 owner,
@@ -314,11 +319,15 @@ class ParallelUniverseTreeIntegrationTest extends AbstractIntegrationTest {
                 "穹顶之下，星盘缓缓旋转，她回眸望向你。",
                 buildTestRpgSchema(55, 100)
         );
-        JsonNode created = createSession(owner, charId, mockModelId);
+        JsonNode created = createSession(owner, charId, wmModelId);
         Long sessionId = created.path("session").path("id").asLong();
         Long rootId = created.path("messages").get(0).path("id").asLong();
 
-        // Turn 1 with Demo Mock: affection 55 + 5 = 60 -> unlocks milestone "心防松动：微光下的坦白"!
+        // Turn 1 via WireMock: affection 55 + 5 = 60 -> unlocks milestone "心防松动：微光下的坦白"!
+        stubOpenAiStream(wm, List.of(
+                "星见琉璃轻抚着星盘边缘，眸光在微光下柔和下来。",
+                "<rpg_state>{\"statChanges\":{\"affection\":5},\"emotion\":\"shy\",\"addTags\":[\"心意微动\"]}</rpg_state>"
+        ));
         JsonNode turn1 = getEventJson(performSsePost(owner, "/api/chat/sessions/" + sessionId + "/messages/stream",
                 Map.of("content", "我带了一份礼物来赴约，顺便听听你的故事", "branchLabel", "星夜定约")), "done");
         Long ai1Id = turn1.path("assistantNode").path("id").asLong();
@@ -345,26 +354,8 @@ class ParallelUniverseTreeIntegrationTest extends AbstractIntegrationTest {
                 .contains("我带了一份礼物来赴约")
                 .contains("命运档案");
 
-        // 2. AI-polished Markdown export using built-in Demo Mock
-        MvcResult mockPolishRes = mockMvc.perform(post("/api/chat/sessions/{id}/export/markdown", sessionId)
-                        .header("Authorization", owner.bearerHeader())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of(
-                                "polishWithAi", true,
-                                "modelConfigId", mockModelId
-                        ))))
-                .andExpect(status().isOk())
-                .andExpect(header().string("X-Export-Polished", "true"))
-                .andReturn();
-        String mockPolishedMd = mockPolishRes.getResponse().getContentAsString(StandardCharsets.UTF_8);
-        assertThat(mockPolishedMd)
-                .contains("轻小说润色战报")
-                .contains("## 序章")
-                .contains("## 第一章")
-                .contains("心防松动：微光下的坦白")
-                .contains("我带了一份礼物来赴约");
-
-        // 3. AI-polished Markdown export using WireMock OpenAI-compatible model (verifies fence stripping & prompt content)
+        // 2. AI-polished Markdown export using WireMock OpenAI-compatible model (verifies fence stripping & prompt content)
+        wm.resetAll();
         wm.stubFor(WireMock.post(WireMock.urlEqualTo("/v1/chat/completions"))
                 .willReturn(WireMock.aResponse()
                         .withStatus(200)
@@ -377,6 +368,20 @@ class ParallelUniverseTreeIntegrationTest extends AbstractIntegrationTest {
                                         )
                                 ))
                         )))));
+
+        MvcResult polishedDownloadRes = mockMvc.perform(post("/api/chat/sessions/{id}/export/markdown", sessionId)
+                        .header("Authorization", owner.bearerHeader())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "polishWithAi", true,
+                                "modelConfigId", wmModelId
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Export-Polished", "true"))
+                .andReturn();
+        assertThat(polishedDownloadRes.getResponse().getContentAsString(StandardCharsets.UTF_8))
+                .startsWith("# 《星夜编年史》")
+                .contains("心防松动：微光下的坦白");
 
         MvcResult previewRes = mockMvc.perform(post("/api/chat/sessions/{id}/export/markdown/preview", sessionId)
                         .header("Authorization", owner.bearerHeader())
@@ -515,20 +520,6 @@ class ParallelUniverseTreeIntegrationTest extends AbstractIntegrationTest {
                 .andReturn();
         return objectMapper.readTree(res.getResponse().getContentAsString(StandardCharsets.UTF_8))
                 .path("data").path("id").asLong();
-    }
-
-    private Long getBuiltinMockModelId(TestUserSession user) throws Exception {
-        MvcResult res = mockMvc.perform(get("/api/models")
-                        .header("Authorization", user.bearerHeader()))
-                .andExpect(status().isOk())
-                .andReturn();
-        JsonNode list = objectMapper.readTree(res.getResponse().getContentAsString(StandardCharsets.UTF_8)).path("data");
-        for (JsonNode item : list) {
-            if (item.path("isBuiltinMock").asBoolean(false)) {
-                return item.path("id").asLong();
-            }
-        }
-        throw new AssertionError("Builtin mock model not found");
     }
 
     private Map<String, Object> buildTestRpgSchema(int initAffection, int initHp) {

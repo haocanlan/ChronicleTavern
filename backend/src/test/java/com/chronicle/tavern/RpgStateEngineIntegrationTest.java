@@ -343,31 +343,6 @@ class RpgStateEngineIntegrationTest extends AbstractIntegrationTest {
                 .contains("HIDDEN_PERSONA_SAN_LOW_WHISPER");
     }
 
-    @Test
-    void demoMockDrivesRpgStateProgressionAndMilestoneUnlockWithoutApiKey() throws Exception {
-        TestUserSession user = registerUser("rpg_demo_user", "pass1234", "免密演示玩家");
-
-        Map<String, Object> rpgSchema = buildRichRpgSchema(55, 100, 80);
-        Long charId = createCharacterWithRpg(user, "星语者艾琳", "占星师", "星光正亮，欢迎归来。", rpgSchema);
-        Long sessionId = createSession(user, charId, null);
-
-        List<SseEventRecord> events = performChatStream(user, sessionId, Map.of(
-                "content", "我给你带了一份礼物和约定，还有这把古老钥匙"
-        ));
-
-        String prose = collectProse(events);
-        assertThat(prose).contains("星语者艾琳")
-                .doesNotContain("<rpg_state>")
-                .doesNotContain("<!--RPG_STATE_START-->");
-
-        JsonNode stateJson = objectMapper.readTree(findSingleEvent(events, "state").data());
-        assertThat(stateJson.path("snapshot").path("stats").path("affection").asInt()).isEqualTo(60);
-        assertThat(stateJson.path("snapshot").path("emotion").asText()).isEqualTo("shy");
-        assertThat(jsonArrayToStrings(stateJson.path("snapshot").path("items"))).contains("古老钥匙");
-        assertThat(extractField(stateJson.path("newlyUnlockedMilestones"), "ruleId"))
-                .containsExactlyInAnyOrder("rule_aff_60", "rule_item_key");
-    }
-
     // ---- Helpers ----
 
     private Map<String, Object> buildRichRpgSchema(int initAffection, int initHp, int initSan) {

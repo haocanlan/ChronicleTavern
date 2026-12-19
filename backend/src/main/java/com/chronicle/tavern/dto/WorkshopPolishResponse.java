@@ -5,7 +5,6 @@ public record WorkshopPolishResponse(
         String originalValue,
         String polishedValue,
         Long usedModelConfigId,
-        String usedModelName,
-        boolean isBuiltinMock
+        String usedModelName
 ) {
 }

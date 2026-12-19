@@ -166,7 +166,9 @@ public class ChatService {
         CharacterCard character = requireOwnedCharacter(request.getCharacterCardId(), currentUserId);
 
         UserPersona persona = resolvePersonaForCreate(currentUserId, request.getUserPersonaId(), request.getUseDefaultPersona());
-        ModelConfig modelConfig = modelConfigService.resolveOwnedOrDefault(request.getModelConfigId(), currentUserId);
+        ModelConfig modelConfig = request.getModelConfigId() != null
+                ? modelConfigService.resolveOwnedOrDefault(request.getModelConfigId(), currentUserId)
+                : modelConfigService.getDefaultOrFallback(currentUserId);
 
         List<Long> mountedWorldbookIds = resolveInitialMountedWorldbooks(currentUserId, character, request.getMountedWorldbookIds());
         SessionWorldbookBindings bindings = new SessionWorldbookBindings(mountedWorldbookIds, new LinkedHashMap<>());
@@ -179,7 +181,7 @@ public class ChatService {
         session.setUserId(currentUserId);
         session.setCharacterCardId(character.getId());
         session.setUserPersonaId(persona != null ? persona.getId() : null);
-        session.setModelConfigId(modelConfig.getId());
+        session.setModelConfigId(modelConfig != null ? modelConfig.getId() : null);
         session.setCurrentNodeId(null);
         session.setWorldbookBindingsJson(writeJson(bindings));
         session.setTitle(title);
@@ -363,7 +365,7 @@ public class ChatService {
         }
 
         UserPersona persona = resolveEffectivePersona(session.getUserPersonaId(), currentUserId);
-        ModelConfig modelConfig = resolveEffectiveModelConfig(session.getModelConfigId(), currentUserId);
+        ModelConfig modelConfig = requireEffectiveModelConfig(session.getModelConfigId(), currentUserId);
 
         List<ChatMessageNode> allNodes = chatMessageNodeMapper.selectList(
                 new LambdaQueryWrapper<ChatMessageNode>()
@@ -466,7 +468,7 @@ public class ChatService {
         }
 
         UserPersona persona = resolveEffectivePersona(session.getUserPersonaId(), currentUserId);
-        ModelConfig modelConfig = resolveEffectiveModelConfig(session.getModelConfigId(), currentUserId);
+        ModelConfig modelConfig = requireEffectiveModelConfig(session.getModelConfigId(), currentUserId);
 
         List<ChatMessageNode> allNodes = chatMessageNodeMapper.selectList(
                 new LambdaQueryWrapper<ChatMessageNode>()
@@ -571,7 +573,7 @@ public class ChatService {
         }
 
         UserPersona persona = resolveEffectivePersona(session.getUserPersonaId(), currentUserId);
-        ModelConfig modelConfig = resolveEffectiveModelConfig(session.getModelConfigId(), currentUserId);
+        ModelConfig modelConfig = requireEffectiveModelConfig(session.getModelConfigId(), currentUserId);
 
         List<ChatMessageNode> allNodes = chatMessageNodeMapper.selectList(
                 new LambdaQueryWrapper<ChatMessageNode>()
@@ -1143,7 +1145,7 @@ public class ChatService {
         if (polishWithAi) {
             ModelConfig modelConfig = (request.getModelConfigId() != null)
                     ? modelConfigService.resolveOwnedOrDefault(request.getModelConfigId(), currentUserId)
-                    : resolveEffectiveModelConfig(session.getModelConfigId(), currentUserId);
+                    : requireEffectiveModelConfig(session.getModelConfigId(), currentUserId);
             usedModelName = modelConfig != null ? modelConfig.getModelName() : null;
             List<String> milestoneTitles = timelineMilestones.stream()
                     .map(RpgUnlockedMilestone::milestoneTitle)
@@ -1495,7 +1497,6 @@ public class ChatService {
                 model != null ? model.getId() : session.getModelConfigId(),
                 model != null ? model.getName() : null,
                 model != null ? model.getModelName() : null,
-                model != null && Boolean.TRUE.equals(model.getIsBuiltinMock()),
                 session.getCurrentNodeId(),
                 tailNode != null ? abbreviate(tailNode.getContent(), 72) : "",
                 tailNode != null ? tailNode.getStatus() : STATUS_COMPLETED,
@@ -1897,6 +1898,14 @@ public class ChatService {
             }
         }
         return modelConfigService.getDefaultOrFallback(currentUserId);
+    }
+
+    private ModelConfig requireEffectiveModelConfig(Long modelConfigId, Long currentUserId) {
+        ModelConfig config = resolveEffectiveModelConfig(modelConfigId, currentUserId);
+        if (config == null) {
+            throw BusinessException.badRequest(ModelConfigService.NO_MODEL_CONFIGURED_MESSAGE);
+        }
+        return config;
     }
 
     private List<Long> resolveInitialMountedWorldbooks(

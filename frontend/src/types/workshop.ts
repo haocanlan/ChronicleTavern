@@ -46,7 +46,6 @@ export interface WorkshopDraftResponse {
   worldbook: WorkshopWorldbookDraft
   usedModelConfigId: number
   usedModelName: string
-  isBuiltinMock: boolean
   repaired: boolean
 }
 
@@ -79,7 +78,6 @@ export interface WorkshopPolishResponse {
   polishedValue: string
   usedModelConfigId: number
   usedModelName: string
-  isBuiltinMock: boolean
 }
 
 export interface WorkshopCommitRequest {

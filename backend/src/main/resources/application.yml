@@ -44,7 +44,6 @@ tavern:
     connect-timeout-ms: ${TAVERN_LLM_CONNECT_TIMEOUT_MS:5000}
     read-timeout-ms: ${TAVERN_LLM_READ_TIMEOUT_MS:120000}
     probe-timeout-ms: ${TAVERN_LLM_PROBE_TIMEOUT_MS:8000}
-    mock-chunk-delay-ms: ${TAVERN_LLM_MOCK_CHUNK_DELAY_MS:35}
   chat:
     context-token-budget: ${TAVERN_CHAT_CONTEXT_TOKEN_BUDGET:4096}
     reserved-output-tokens: ${TAVERN_CHAT_RESERVED_OUTPUT_TOKENS:512}

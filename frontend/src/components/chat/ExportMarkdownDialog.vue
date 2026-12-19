@@ -166,7 +166,7 @@ async function handleCopyMarkdown() {
             <el-option
               v-for="m in models"
               :key="m.id"
-              :label="m.isBuiltinMock ? `${m.name}（内置免 Key 演示）` : `${m.name} (${m.modelName})`"
+              :label="`${m.name} (${m.modelName})`"
               :value="m.id"
             />
           </el-select>

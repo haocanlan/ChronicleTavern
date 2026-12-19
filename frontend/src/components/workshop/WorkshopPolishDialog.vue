@@ -64,7 +64,7 @@ async function runPolish() {
       context: props.context
     })
     polishedText.value = res.polishedValue
-    usedModelLabel.value = `${res.usedModelName}${res.isBuiltinMock ? '（内置 Demo Mock）' : ''}`
+    usedModelLabel.value = res.usedModelName
     ElMessage.success(`已完成「${props.fieldLabel}」的 AI 润色`)
   } catch (err) {
     ElMessage.error(err instanceof Error ? err.message : 'AI 润色失败，请稍后重试')
@@ -105,7 +105,7 @@ function handleApply() {
             <el-option
               v-for="m in models"
               :key="m.id"
-              :label="m.isBuiltinMock ? `${m.name}（内置免 Key）` : `${m.name} (${m.modelName})`"
+              :label="`${m.name} (${m.modelName})`"
               :value="m.id"
             />
           </el-select>
