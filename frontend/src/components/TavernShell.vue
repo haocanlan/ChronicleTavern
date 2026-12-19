@@ -7,7 +7,6 @@ import {
   Cpu,
   Expand,
   Fold,
-  MagicStick,
   Menu,
   Moon,
   Reading,
@@ -37,7 +36,6 @@ const userPopoverOpen = ref(false)
 const navItems = [
   { path: '/characters', label: '我的剧本', icon: UserFilled },
   { path: '/worldbooks', label: '世界观', icon: Reading },
-  { path: '/workshop', label: '灵感工坊', icon: MagicStick },
   { path: '/chat', label: '对话剧场', icon: ChatDotRound, openInNewTab: true },
   { path: '/settings', label: '设置', icon: Setting }
 ]

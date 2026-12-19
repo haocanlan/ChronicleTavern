@@ -409,14 +409,6 @@ function getMiniMapNodeColor(node: Node): string {
                   {{ sc.label }} {{ formatDeltaVal(sc.actualDelta) }}
                 </span>
                 <span
-                  v-for="item in (data.node.rpgStateDelta.addedItems || []).slice(0, 2)"
-                  :key="item"
-                  class="text-[10px] px-1.5 py-0.2 rounded font-medium"
-                  style="background: rgba(217, 155, 56, 0.2); color: var(--tavern-accent-bright)"
-                >
-                  +{{ item }}
-                </span>
-                <span
                   v-for="ms in (data.node.rpgStateDelta.newlyUnlockedMilestones || []).slice(0, 1)"
                   :key="ms.ruleId"
                   class="text-[10px] px-1.5 py-0.2 rounded-full font-bold inline-flex items-center gap-0.5 rpg-badge-milestone"

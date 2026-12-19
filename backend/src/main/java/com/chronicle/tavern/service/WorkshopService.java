@@ -5,9 +5,7 @@ import com.chronicle.tavern.dto.*;
 import com.chronicle.tavern.entity.ModelConfig;
 import com.chronicle.tavern.service.gateway.LlmGateway;
 import com.chronicle.tavern.service.gateway.LlmWorkshopFullDraftRequest;
-import com.chronicle.tavern.service.gateway.LlmWorkshopPolishRequest;
 import com.fasterxml.jackson.databind.JsonNode;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -90,40 +88,6 @@ public class WorkshopService {
         );
     }
 
-    public WorkshopPolishResponse polishField(Long currentUserId, WorkshopPolishRequest request) {
-        if (request == null || request.getFieldPath() == null || request.getFieldPath().trim().isEmpty()) {
-            throw BusinessException.badRequest("待润色字段标识不能为空");
-        }
-
-        ModelConfig config = modelConfigService.requireDefaultOrFallback(currentUserId);
-        String fieldPath = request.getFieldPath().trim();
-        String fieldLabel = normalizeNullableText(request.getFieldLabel());
-        String originalValue = request.getCurrentValue() != null ? request.getCurrentValue() : "";
-        String instruction = normalizeNullableText(request.getInstruction());
-
-        LlmWorkshopPolishRequest llmRequest = new LlmWorkshopPolishRequest(
-                fieldPath,
-                fieldLabel != null ? fieldLabel : fieldPath,
-                originalValue,
-                instruction,
-                request.getContext()
-        );
-
-        String rawPolished = llmGateway.polishWorkshopField(config, llmRequest);
-        String polished = workshopJsonParser.cleanPlainTextOutput(rawPolished);
-        if (polished.isBlank()) {
-            throw new BusinessException(HttpStatus.BAD_GATEWAY, "上游模型未返回有效的润色内容，请重试");
-        }
-
-        return new WorkshopPolishResponse(
-                fieldPath,
-                originalValue,
-                polished,
-                config.getId(),
-                config.getName()
-        );
-    }
-
     @Transactional
     public WorkshopCommitResponse commitDraft(Long currentUserId, WorkshopCommitRequest request) {
         if (request == null || request.getCharacterCard() == null) {
@@ -176,9 +140,8 @@ public class WorkshopService {
         cardReq.setDescription(cardDraft.getDescription());
         cardReq.setPersonality(cardDraft.getPersonality());
         cardReq.setScenario(cardDraft.getScenario());
+        cardReq.setStoryGoal(cardDraft.getStoryGoal());
         cardReq.setFirstMessage(cardDraft.getFirstMessage());
-        cardReq.setExampleDialogue(cardDraft.getExampleDialogue());
-        cardReq.setSystemPrompt(cardDraft.getSystemPrompt());
         cardReq.setAvatarUrl(cardDraft.getAvatarUrl());
         cardReq.setTags(cardDraft.getTags());
         cardReq.setRpgSchema(cardDraft.getRpgSchema());
@@ -213,9 +176,14 @@ public class WorkshopService {
             draft.setPersonality("核心性格关键词：" + String.join("、", personalityKeywords));
         }
         draft.setScenario(firstText(cardNode, "scenario", "setting"));
+
+        String storyGoal = firstText(cardNode, "storyGoal", "story_goal", "goal", "objective");
+        if (storyGoal == null) {
+            storyGoal = "在 8–15 轮互动中围绕「" + truncateLength(idea, 48) + "」推进关系并揭开核心转折。";
+        }
+        draft.setStoryGoal(truncateLength(storyGoal, 500));
+
         draft.setFirstMessage(firstText(cardNode, "firstMessage", "first_message", "first_mes", "greeting"));
-        draft.setExampleDialogue(firstText(cardNode, "exampleDialogue", "example_dialogue", "mes_example"));
-        draft.setSystemPrompt(firstText(cardNode, "systemPrompt", "system_prompt"));
 
         String rawAvatar = firstText(cardNode, "avatarUrl", "avatar_url");
         draft.setAvatarUrl(sanitizeAvatarUrl(rawAvatar, idea, inputTags));
@@ -276,7 +244,7 @@ public class WorkshopService {
         }
         schema.setTemplateKey(resolvedTemplateKey);
 
-        // Stats
+        // Core stats (compact 2–3 stats preferred)
         List<RpgStatDefinition> stats = new ArrayList<>();
         Set<String> seenKeys = new LinkedHashSet<>();
         JsonNode statsNode = firstPresentArray(rpgNode, "stats", "attributes");
@@ -320,19 +288,7 @@ public class WorkshopService {
         }
         schema.setStats(stats);
 
-        List<String> statusTags = readStringList(firstPresentNode(rpgNode, "statusTags", "status_tags"));
-        if (statusTags.isEmpty() && template != null && template.schema() != null) {
-            statusTags = new ArrayList<>(template.schema().getStatusTags());
-        }
-        schema.setStatusTags(statusTags);
-
-        List<String> initialItems = readStringList(firstPresentNode(rpgNode, "initialItems", "initial_items", "items"));
-        if (initialItems.isEmpty() && template != null && template.schema() != null) {
-            initialItems = new ArrayList<>(template.schema().getInitialItems());
-        }
-        schema.setInitialItems(initialItems);
-
-        // Trigger rules
+        // Trigger rules (strictly STAT_COMPARE)
         List<RpgTriggerRule> rules = new ArrayList<>();
         JsonNode rulesNode = firstPresentArray(rpgNode, "triggerRules", "trigger_rules", "rules");
         String defaultStatKey = stats.isEmpty() ? "affection" : stats.get(0).getKey();
@@ -342,7 +298,7 @@ public class WorkshopService {
                 if (!r.isObject()) {
                     continue;
                 }
-                RpgTriggerRule normalizedRule = normalizeTriggerRule(r, rIdx, defaultStatKey);
+                RpgTriggerRule normalizedRule = normalizeTriggerRule(r, rIdx, defaultStatKey, seenKeys);
                 if (normalizedRule != null) {
                     rules.add(normalizedRule);
                     rIdx++;
@@ -358,7 +314,7 @@ public class WorkshopService {
         return schema;
     }
 
-    private RpgTriggerRule normalizeTriggerRule(JsonNode r, int index, String defaultStatKey) {
+    private RpgTriggerRule normalizeTriggerRule(JsonNode r, int index, String defaultStatKey, Set<String> knownStatKeys) {
         String id = firstText(r, "id");
         if (id == null) {
             id = "ws_rule_" + index;
@@ -374,26 +330,16 @@ public class WorkshopService {
         JsonNode condNode = firstPresentObject(r, "condition");
         RpgTriggerCondition condition;
         if (condNode != null) {
-            String rawType = firstText(condNode, "type");
-            String condType = rawType != null ? rawType.toUpperCase(Locale.ROOT) : "STAT_COMPARE";
-            if ("STATUS_HAS".equals(condType)) {
-                String tag = firstText(condNode, "tagOrItem", "tag_or_item", "tag", "value");
-                condition = RpgTriggerCondition.statusHas(tag != null ? tag : "信赖");
-            } else if ("ITEM_HAS".equals(condType)) {
-                String item = firstText(condNode, "tagOrItem", "tag_or_item", "item", "value");
-                condition = RpgTriggerCondition.itemHas(item != null ? item : "关键信物");
-            } else {
-                String statKey = firstText(condNode, "statKey", "stat_key", "key");
-                if (statKey == null) {
-                    statKey = defaultStatKey;
-                }
-                String op = firstText(condNode, "operator", "op");
-                if (op == null || !VALID_OPERATORS.contains(op)) {
-                    op = ">=";
-                }
-                int targetVal = readInt(condNode, 60, "targetValue", "target_value", "threshold", "value");
-                condition = RpgTriggerCondition.statCompare(statKey, op, targetVal);
+            String statKey = firstText(condNode, "statKey", "stat_key", "key");
+            if (statKey == null || (!knownStatKeys.isEmpty() && !knownStatKeys.contains(statKey))) {
+                statKey = defaultStatKey;
             }
+            String op = firstText(condNode, "operator", "op");
+            if (op == null || !VALID_OPERATORS.contains(op)) {
+                op = ">=";
+            }
+            int targetVal = readInt(condNode, 60, "targetValue", "target_value", "threshold", "value");
+            condition = RpgTriggerCondition.statCompare(statKey, op, targetVal);
         } else {
             condition = RpgTriggerCondition.statCompare(defaultStatKey, ">=", 60);
         }
@@ -401,7 +347,7 @@ public class WorkshopService {
         String milestoneTitle = firstText(r, "milestoneTitle", "milestone_title", "title");
         String name = firstText(r, "name");
         if (milestoneTitle == null) {
-            milestoneTitle = name != null ? name : ("命运阶段解锁 #" + index);
+            milestoneTitle = name != null ? name : ("剧情里程碑 #" + index);
         }
         if (name == null) {
             name = milestoneTitle;
@@ -506,8 +452,6 @@ public class WorkshopService {
                 stats.add(new RpgStatDefinition(s.getKey(), s.getLabel(), s.getInitialValue(), s.getMinValue(), s.getMaxValue()));
             }
             copy.setStats(stats);
-            copy.setStatusTags(new ArrayList<>(src.getStatusTags()));
-            copy.setInitialItems(new ArrayList<>(src.getInitialItems()));
             copy.setTriggerRules(cloneTriggerRules(src.getTriggerRules()));
             return copy;
         }
@@ -519,8 +463,6 @@ public class WorkshopService {
                 new RpgStatDefinition("affection", "好感度", 20, 0, 100),
                 new RpgStatDefinition("trust", "信赖度", 15, 0, 100)
         )));
-        custom.setStatusTags(new ArrayList<>(List.of("初识旅人")));
-        custom.setInitialItems(new ArrayList<>(List.of("旧日信物")));
         custom.setTriggerRules(new ArrayList<>(List.of(
                 new RpgTriggerRule(
                         "ws_fallback_1",
@@ -553,11 +495,10 @@ public class WorkshopService {
             RpgTriggerCondition c = rule.getCondition();
             RpgTriggerCondition condCopy = new RpgTriggerCondition();
             if (c != null) {
-                condCopy.setType(c.getType());
+                condCopy.setType("STAT_COMPARE");
                 condCopy.setStatKey(c.getStatKey());
                 condCopy.setOperator(c.getOperator());
                 condCopy.setTargetValue(c.getTargetValue());
-                condCopy.setTagOrItem(c.getTagOrItem());
             }
             result.add(new RpgTriggerRule(
                     rule.getId(),

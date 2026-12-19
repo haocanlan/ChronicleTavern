@@ -16,10 +16,6 @@ public class RpgStateDelta {
     private String emotion;
     private String previousEmotion;
     private List<RpgStatChange> statChanges = new ArrayList<>();
-    private List<String> addedTags = new ArrayList<>();
-    private List<String> removedTags = new ArrayList<>();
-    private List<String> addedItems = new ArrayList<>();
-    private List<String> removedItems = new ArrayList<>();
     private List<RpgUnlockedMilestone> newlyUnlockedMilestones = new ArrayList<>();
     private List<String> deactivatedRuleIds = new ArrayList<>();
 
@@ -85,38 +81,6 @@ public class RpgStateDelta {
 
     public void setStatChanges(List<RpgStatChange> statChanges) {
         this.statChanges = statChanges != null ? new ArrayList<>(statChanges) : new ArrayList<>();
-    }
-
-    public List<String> getAddedTags() {
-        return addedTags;
-    }
-
-    public void setAddedTags(List<String> addedTags) {
-        this.addedTags = addedTags != null ? new ArrayList<>(addedTags) : new ArrayList<>();
-    }
-
-    public List<String> getRemovedTags() {
-        return removedTags;
-    }
-
-    public void setRemovedTags(List<String> removedTags) {
-        this.removedTags = removedTags != null ? new ArrayList<>(removedTags) : new ArrayList<>();
-    }
-
-    public List<String> getAddedItems() {
-        return addedItems;
-    }
-
-    public void setAddedItems(List<String> addedItems) {
-        this.addedItems = addedItems != null ? new ArrayList<>(addedItems) : new ArrayList<>();
-    }
-
-    public List<String> getRemovedItems() {
-        return removedItems;
-    }
-
-    public void setRemovedItems(List<String> removedItems) {
-        this.removedItems = removedItems != null ? new ArrayList<>(removedItems) : new ArrayList<>();
     }
 
     public List<RpgUnlockedMilestone> getNewlyUnlockedMilestones() {

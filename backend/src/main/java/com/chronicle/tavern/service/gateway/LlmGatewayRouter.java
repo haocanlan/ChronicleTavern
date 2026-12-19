@@ -37,11 +37,6 @@ public class LlmGatewayRouter implements LlmGateway {
     }
 
     @Override
-    public String polishWorkshopField(ModelConfig config, LlmWorkshopPolishRequest request) {
-        return openAiCompatibleLlmProvider.polishWorkshopField(config, request);
-    }
-
-    @Override
     public String polishStoryReport(ModelConfig config, LlmStoryPolishRequest request) {
         return openAiCompatibleLlmProvider.polishStoryReport(config, request);
     }

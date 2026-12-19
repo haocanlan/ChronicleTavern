@@ -26,7 +26,7 @@ import MarkdownContent from './MarkdownContent.vue'
 import StoryUniverseGraph from './StoryUniverseGraph.vue'
 import { resolveMediaUrl } from '@/api/http'
 import { useAuthStore } from '@/stores/auth'
-import { getEmotionMeta, resolveEmotionPortrait } from '@/utils/rpgEmotion'
+import { getEmotionMeta, resolveCharacterPortraitUrl } from '@/utils/rpgEmotion'
 import type {
   ChatMessageNode,
   ChatSessionDetail,
@@ -217,10 +217,6 @@ function hasVisibleDeltaContent(delta: RpgStateDelta | null | undefined): boolea
   if (!delta.applied) return false
   return (
     (delta.statChanges && delta.statChanges.length > 0) ||
-    (delta.addedTags && delta.addedTags.length > 0) ||
-    (delta.removedTags && delta.removedTags.length > 0) ||
-    (delta.addedItems && delta.addedItems.length > 0) ||
-    (delta.removedItems && delta.removedItems.length > 0) ||
     (delta.newlyUnlockedMilestones && delta.newlyUnlockedMilestones.length > 0) ||
     Boolean(delta.emotion && delta.previousEmotion && delta.emotion !== delta.previousEmotion) ||
     Boolean(delta.reason)
@@ -229,9 +225,7 @@ function hasVisibleDeltaContent(delta: RpgStateDelta | null | undefined): boolea
 
 function resolveMessageAvatar(msg: ChatMessageNode): string | null {
   if (msg.role === 'USER') return playerAvatar.value
-  const emo = msg.rpgStateSnapshot?.emotion
-  const portrait = resolveEmotionPortrait(props.detail?.character, characterAvatar.value, emo)
-  return portrait.url
+  return resolveCharacterPortraitUrl(props.detail?.character, characterAvatar.value)
 }
 
 function formatStatDeltaValue(val: number): string {
@@ -612,42 +606,6 @@ function formatStatDeltaValue(val: number): string {
                         :style="{ background: getEmotionMeta(msg.rpgStateDelta.emotion).color }"
                       />
                       情绪 · {{ getEmotionMeta(msg.rpgStateDelta.emotion).label }}
-                    </span>
-
-                    <span
-                      v-for="item in msg.rpgStateDelta.addedItems || []"
-                      :key="`add-item-${item}`"
-                      class="text-[11px] px-2 py-0.5 rounded-lg font-medium"
-                      style="background: rgba(217, 155, 56, 0.18); color: var(--tavern-accent-bright); border: 1px solid rgba(217, 155, 56, 0.38)"
-                    >
-                      + 道具 {{ item }}
-                    </span>
-
-                    <span
-                      v-for="item in msg.rpgStateDelta.removedItems || []"
-                      :key="`rem-item-${item}`"
-                      class="text-[11px] px-2 py-0.5 rounded-lg line-through opacity-85"
-                      style="background: rgba(244, 63, 94, 0.12); color: #fda4af; border: 1px solid rgba(244, 63, 94, 0.25)"
-                    >
-                      - 道具 {{ item }}
-                    </span>
-
-                    <span
-                      v-for="tag in msg.rpgStateDelta.addedTags || []"
-                      :key="`add-tag-${tag}`"
-                      class="text-[10px] px-2 py-0.5 rounded-full"
-                      style="background: rgba(96, 165, 250, 0.14); color: #93c5fd; border: 1px solid rgba(96, 165, 250, 0.3)"
-                    >
-                      + #{{ tag }}
-                    </span>
-
-                    <span
-                      v-for="tag in msg.rpgStateDelta.removedTags || []"
-                      :key="`rem-tag-${tag}`"
-                      class="text-[10px] px-2 py-0.5 rounded-full line-through opacity-80"
-                      style="background: rgba(148, 163, 184, 0.12); color: var(--tavern-text-muted); border: 1px solid var(--tavern-border-subtle)"
-                    >
-                      - #{{ tag }}
                     </span>
 
                     <span

@@ -5,7 +5,6 @@ import AuthView from '@/views/AuthView.vue'
 import SettingsView from '@/views/SettingsView.vue'
 import CharactersView from '@/views/CharactersView.vue'
 import WorldbooksView from '@/views/WorldbooksView.vue'
-import WorkshopView from '@/views/WorkshopView.vue'
 import ChatWorkbenchView from '@/views/ChatWorkbenchView.vue'
 
 const routes: RouteRecordRaw[] = [
@@ -35,14 +34,6 @@ const routes: RouteRecordRaw[] = [
         meta: {
           title: '世界观',
           fixedViewport: true
-        }
-      },
-      {
-        path: 'workshop',
-        name: 'workshop',
-        component: WorkshopView,
-        meta: {
-          title: '灵感工坊'
         }
       },
       {

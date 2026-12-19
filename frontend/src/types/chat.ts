@@ -49,8 +49,6 @@ export interface RpgStateSnapshot {
   mode?: string
   emotion?: string
   stats?: Record<string, number>
-  statusTags?: string[]
-  items?: string[]
   unlockedRuleIds?: string[]
   activeRuleIds?: string[]
 }
@@ -84,10 +82,6 @@ export interface RpgStateDelta {
   emotion: string | null
   previousEmotion: string | null
   statChanges: RpgStatChange[]
-  addedTags: string[]
-  removedTags: string[]
-  addedItems: string[]
-  removedItems: string[]
   newlyUnlockedMilestones: RpgUnlockedMilestone[]
   deactivatedRuleIds: string[]
 }
@@ -294,8 +288,6 @@ export interface UpdateRpgStatePayload {
   nodeId?: number | null
   stats?: Record<string, number>
   emotion?: string
-  statusTags?: string[]
-  items?: string[]
   reason?: string
 }
 

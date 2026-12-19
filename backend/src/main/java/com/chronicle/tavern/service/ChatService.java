@@ -1667,16 +1667,6 @@ public class ChatService {
                     md.append("- **核心属性**：").append(String.join(" · ", statParts)).append("\n");
                 }
             }
-            if (finalSnapshot.getStatusTags() != null && !finalSnapshot.getStatusTags().isEmpty()) {
-                md.append("- **状态标签**：")
-                        .append(finalSnapshot.getStatusTags().stream().map(t -> "`" + t + "`").collect(Collectors.joining("、")))
-                        .append("\n");
-            }
-            if (finalSnapshot.getItems() != null && !finalSnapshot.getItems().isEmpty()) {
-                md.append("- **随身物品**：")
-                        .append(finalSnapshot.getItems().stream().map(i -> "`" + i + "`").collect(Collectors.joining("、")))
-                        .append("\n");
-            }
             md.append("\n");
         }
 
@@ -1754,22 +1744,6 @@ public class ChatService {
                 int after = sc.path("after").asInt(0);
                 if (!label.isBlank()) {
                     parts.add(label + " " + (actual >= 0 ? "+" + actual : actual) + " (" + after + ")");
-                }
-            }
-        }
-        JsonNode addedItems = delta.path("addedItems");
-        if (addedItems.isArray()) {
-            for (JsonNode item : addedItems) {
-                if (item.isTextual() && !item.asText().isBlank()) {
-                    parts.add("+ 道具「" + item.asText() + "」");
-                }
-            }
-        }
-        JsonNode removedItems = delta.path("removedItems");
-        if (removedItems.isArray()) {
-            for (JsonNode item : removedItems) {
-                if (item.isTextual() && !item.asText().isBlank()) {
-                    parts.add("- 道具「" + item.asText() + "」");
                 }
             }
         }

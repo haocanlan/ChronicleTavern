@@ -549,8 +549,7 @@ class WorldbookIntegrationTest extends AbstractIntegrationTest {
         );
         assertThat(dbWbId).isNull();
 
-        // 7. Re-bind to aliceWb1, then verify V2 export -> Bob import safely strips foreign defaultWorldbookId,
-        //    while Alice re-import preserves her own defaultWorldbookId
+        // 7. Re-bind to aliceWb1 before verifying deletion cascade unbind
         mockMvc.perform(put("/api/characters/{id}", cardId)
                         .header("Authorization", alice.bearerHeader())
                         .contentType(MediaType.APPLICATION_JSON)
@@ -560,30 +559,6 @@ class WorldbookIntegrationTest extends AbstractIntegrationTest {
                         ))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.defaultWorldbookId").value(aliceWb1));
-
-        String exportedV2Json = mockMvc.perform(get("/api/characters/{id}/export/json", cardId)
-                        .header("Authorization", alice.bearerHeader()))
-                .andExpect(status().isOk())
-                .andReturn()
-                .getResponse()
-                .getContentAsString(StandardCharsets.UTF_8);
-
-        // Bob imports Alice's exported V2 JSON -> succeeds with defaultWorldbookId stripped to null
-        mockMvc.perform(post("/api/characters/import/json")
-                        .header("Authorization", bob.bearerHeader())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(exportedV2Json))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.data.defaultWorldbookId").isEmpty());
-
-        // Alice re-imports her own exported V2 JSON -> preserves her owned defaultWorldbookId
-        mockMvc.perform(post("/api/characters/import/json")
-                        .header("Authorization", alice.bearerHeader())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(exportedV2Json))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.data.defaultWorldbookId").value(aliceWb1))
-                .andExpect(jsonPath("$.data.defaultWorldbookTitle").value("雾都侦探世界观"));
 
         // 8. Delete aliceWb1 -> entries are deleted AND character card's defaultWorldbookId is cleanly unbound to null
         mockMvc.perform(delete("/api/worldbooks/{id}", aliceWb1)

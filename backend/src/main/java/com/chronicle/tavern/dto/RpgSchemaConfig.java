@@ -12,8 +12,6 @@ public class RpgSchemaConfig {
     private String mode;        // "NONE" | "ROMANCE" | "TRPG" | "CUSTOM"
     private String templateKey; // "romance_sim" | "trpg_adventure" | null
     private List<RpgStatDefinition> stats = new ArrayList<>();
-    private List<String> statusTags = new ArrayList<>();
-    private List<String> initialItems = new ArrayList<>();
     private List<RpgTriggerRule> triggerRules = new ArrayList<>();
 
     public boolean isEnabled() {
@@ -46,22 +44,6 @@ public class RpgSchemaConfig {
 
     public void setStats(List<RpgStatDefinition> stats) {
         this.stats = stats != null ? stats : new ArrayList<>();
-    }
-
-    public List<String> getStatusTags() {
-        return statusTags;
-    }
-
-    public void setStatusTags(List<String> statusTags) {
-        this.statusTags = statusTags != null ? statusTags : new ArrayList<>();
-    }
-
-    public List<String> getInitialItems() {
-        return initialItems;
-    }
-
-    public void setInitialItems(List<String> initialItems) {
-        this.initialItems = initialItems != null ? initialItems : new ArrayList<>();
     }
 
     public List<RpgTriggerRule> getTriggerRules() {

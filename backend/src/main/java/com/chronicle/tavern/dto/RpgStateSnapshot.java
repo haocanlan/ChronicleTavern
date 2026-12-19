@@ -14,8 +14,6 @@ public class RpgStateSnapshot {
     private String mode;
     private String emotion = "neutral";
     private Map<String, Integer> stats = new LinkedHashMap<>();
-    private List<String> statusTags = new ArrayList<>();
-    private List<String> items = new ArrayList<>();
     private List<String> unlockedRuleIds = new ArrayList<>();
     private List<String> activeRuleIds = new ArrayList<>();
 
@@ -28,8 +26,6 @@ public class RpgStateSnapshot {
         clone.setMode(this.mode);
         clone.setEmotion(this.emotion);
         clone.setStats(new LinkedHashMap<>(this.stats));
-        clone.setStatusTags(new ArrayList<>(this.statusTags));
-        clone.setItems(new ArrayList<>(this.items));
         clone.setUnlockedRuleIds(new ArrayList<>(this.unlockedRuleIds));
         clone.setActiveRuleIds(new ArrayList<>(this.activeRuleIds));
         return clone;
@@ -65,22 +61,6 @@ public class RpgStateSnapshot {
 
     public void setStats(Map<String, Integer> stats) {
         this.stats = stats != null ? new LinkedHashMap<>(stats) : new LinkedHashMap<>();
-    }
-
-    public List<String> getStatusTags() {
-        return statusTags;
-    }
-
-    public void setStatusTags(List<String> statusTags) {
-        this.statusTags = statusTags != null ? new ArrayList<>(statusTags) : new ArrayList<>();
-    }
-
-    public List<String> getItems() {
-        return items;
-    }
-
-    public void setItems(List<String> items) {
-        this.items = items != null ? new ArrayList<>(items) : new ArrayList<>();
     }
 
     public List<String> getUnlockedRuleIds() {

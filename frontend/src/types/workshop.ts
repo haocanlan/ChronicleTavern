@@ -1,7 +1,7 @@
 import type { CharacterCardResponse, RpgSchemaConfig } from './character'
 import type { WorldbookDetailResponse, WorldbookTriggerMode } from './worldbook'
 
-export type WorkshopRpgTemplateKey = 'romance_sim' | 'trpg_adventure' | 'custom' | 'none'
+export type WorkshopRpgTemplateKey = 'romance_sim' | 'trpg_adventure' | 'none'
 
 export interface WorkshopGenerateRequest {
   idea: string
@@ -16,9 +16,8 @@ export interface WorkshopCharacterDraft {
   description: string | null
   personality: string | null
   scenario: string | null
+  storyGoal: string | null
   firstMessage: string | null
-  exampleDialogue: string | null
-  systemPrompt: string | null
   avatarUrl: string | null
   tags: string[]
   rpgSchema: RpgSchemaConfig
@@ -46,36 +45,6 @@ export interface WorkshopDraftResponse {
   usedModelConfigId: number
   usedModelName: string
   repaired: boolean
-}
-
-export interface WorkshopPolishContext {
-  idea?: string | null
-  tags?: string[]
-  personalityKeywords?: string[]
-  styleHint?: string | null
-  characterName?: string | null
-  characterDescription?: string | null
-  characterPersonality?: string | null
-  characterScenario?: string | null
-  worldbookTitle?: string | null
-  entryTitle?: string | null
-  entryKeywords?: string[]
-}
-
-export interface WorkshopPolishRequest {
-  fieldPath: string
-  fieldLabel?: string | null
-  currentValue: string
-  instruction?: string | null
-  context?: WorkshopPolishContext | null
-}
-
-export interface WorkshopPolishResponse {
-  fieldPath: string
-  originalValue: string
-  polishedValue: string
-  usedModelConfigId: number
-  usedModelName: string
 }
 
 export interface WorkshopCommitRequest {

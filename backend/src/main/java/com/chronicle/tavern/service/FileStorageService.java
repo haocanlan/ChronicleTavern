@@ -22,7 +22,7 @@ public class FileStorageService {
     private static final long MAX_IMAGE_BYTES = 5L * 1024 * 1024;
     private static final DateTimeFormatter YEAR_MONTH = DateTimeFormatter.ofPattern("yyyy/MM");
 
-    private static final Set<String> ALLOWED_CATEGORIES = Set.of("avatars", "sprites", "cards");
+    private static final Set<String> ALLOWED_CATEGORIES = Set.of("avatars");
 
     private static final Map<String, String> CONTENT_TYPE_TO_EXT = Map.of(
             "image/png", "png",
@@ -50,7 +50,7 @@ public class FileStorageService {
 
         String safeCategory = (category == null || category.isBlank()) ? "avatars" : category.trim().toLowerCase();
         if (!ALLOWED_CATEGORIES.contains(safeCategory)) {
-            throw BusinessException.badRequest("不支持的文件分类：" + safeCategory);
+            throw BusinessException.badRequest("仅支持头像图片上传（category=avatars），不支持分类：" + safeCategory);
         }
 
         String ext = resolveExtension(file);
@@ -78,89 +78,6 @@ public class FileStorageService {
                 file.getSize(),
                 file.getContentType()
         );
-    }
-
-    public String storeBytes(byte[] bytes, String category, String ext) {
-        if (bytes == null || bytes.length == 0) {
-            throw BusinessException.badRequest("文件内容不能为空");
-        }
-        if (bytes.length > MAX_IMAGE_BYTES) {
-            throw BusinessException.badRequest("图片大小不能超过 5MB");
-        }
-
-        String safeCategory = (category == null || category.isBlank()) ? "avatars" : category.trim().toLowerCase();
-        if (!ALLOWED_CATEGORIES.contains(safeCategory)) {
-            throw BusinessException.badRequest("不支持的文件分类：" + safeCategory);
-        }
-
-        String normalizedExt = ext == null ? "" : ext.trim().toLowerCase();
-        if ("jpeg".equals(normalizedExt)) {
-            normalizedExt = "jpg";
-        }
-        if (!ALLOWED_EXTS.contains(normalizedExt)) {
-            throw BusinessException.badRequest("不支持的图片扩展名：" + ext);
-        }
-
-        String datePath = LocalDate.now().format(YEAR_MONTH);
-        String fileName = UUID.randomUUID().toString().replace("-", "") + "." + normalizedExt;
-
-        Path root = Paths.get(properties.getStorage().getUploadDir()).toAbsolutePath().normalize();
-        Path targetDir = root.resolve(safeCategory).resolve(datePath).normalize();
-        Path targetFile = targetDir.resolve(fileName).normalize();
-        if (!targetDir.startsWith(root) || !targetFile.startsWith(targetDir)) {
-            throw BusinessException.badRequest("非法的存储路径");
-        }
-
-        try {
-            Files.createDirectories(targetDir);
-            Files.write(targetFile, bytes);
-        } catch (IOException ex) {
-            throw new IllegalStateException("保存文件失败", ex);
-        }
-
-        return normalizeUrlPrefix() + "/" + safeCategory + "/" + datePath + "/" + fileName;
-    }
-
-    public byte[] readUploadedBytes(String publicUrl) {
-        if (publicUrl == null || publicUrl.isBlank()) {
-            return null;
-        }
-        String pathOnly = publicUrl.trim();
-        int queryIdx = pathOnly.indexOf('?');
-        if (queryIdx >= 0) {
-            pathOnly = pathOnly.substring(0, queryIdx);
-        }
-        int hashIdx = pathOnly.indexOf('#');
-        if (hashIdx >= 0) {
-            pathOnly = pathOnly.substring(0, hashIdx);
-        }
-
-        String prefix = normalizeUrlPrefix() + "/";
-        if (!pathOnly.startsWith(prefix)) {
-            return null;
-        }
-        String relative = pathOnly.substring(prefix.length());
-        if (relative.isBlank() || relative.contains("\\")) {
-            return null;
-        }
-
-        Path root = Paths.get(properties.getStorage().getUploadDir()).toAbsolutePath().normalize();
-        Path resolved = root.resolve(relative).normalize();
-        if (!resolved.startsWith(root) || resolved.equals(root)) {
-            return null;
-        }
-        if (!Files.isRegularFile(resolved) || !Files.isReadable(resolved)) {
-            return null;
-        }
-        try {
-            return Files.readAllBytes(resolved);
-        } catch (IOException ex) {
-            return null;
-        }
-    }
-
-    public String getNormalizedUrlPrefix() {
-        return normalizeUrlPrefix();
     }
 
     private String normalizeUrlPrefix() {

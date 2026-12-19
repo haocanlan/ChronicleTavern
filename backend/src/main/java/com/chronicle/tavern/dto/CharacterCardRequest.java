@@ -1,11 +1,12 @@
 package com.chronicle.tavern.dto;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
 import java.util.List;
-import java.util.Map;
 
+@JsonIgnoreProperties(ignoreUnknown = true)
 public class CharacterCardRequest {
 
     @NotBlank(message = "角色名称不能为空")
@@ -21,14 +22,14 @@ public class CharacterCardRequest {
     @Size(max = 10000, message = "场景背景最长 10000 个字符")
     private String scenario;
 
+    @Size(max = 500, message = "本局小目标最长 500 个字符")
+    private String storyGoal;
+
     private String firstMessage;
-    private String exampleDialogue;
-    private String systemPrompt;
 
     @Size(max = 512, message = "头像地址长度不能超过 512 个字符")
     private String avatarUrl;
 
-    private Map<String, String> emotionSprites;
     private RpgSchemaConfig rpgSchema;
     private Long defaultWorldbookId;
     private List<String> tags;
@@ -65,6 +66,14 @@ public class CharacterCardRequest {
         this.scenario = scenario;
     }
 
+    public String getStoryGoal() {
+        return storyGoal;
+    }
+
+    public void setStoryGoal(String storyGoal) {
+        this.storyGoal = storyGoal;
+    }
+
     public String getFirstMessage() {
         return firstMessage;
     }
@@ -73,36 +82,12 @@ public class CharacterCardRequest {
         this.firstMessage = firstMessage;
     }
 
-    public String getExampleDialogue() {
-        return exampleDialogue;
-    }
-
-    public void setExampleDialogue(String exampleDialogue) {
-        this.exampleDialogue = exampleDialogue;
-    }
-
-    public String getSystemPrompt() {
-        return systemPrompt;
-    }
-
-    public void setSystemPrompt(String systemPrompt) {
-        this.systemPrompt = systemPrompt;
-    }
-
     public String getAvatarUrl() {
         return avatarUrl;
     }
 
     public void setAvatarUrl(String avatarUrl) {
         this.avatarUrl = avatarUrl;
-    }
-
-    public Map<String, String> getEmotionSprites() {
-        return emotionSprites;
-    }
-
-    public void setEmotionSprites(Map<String, String> emotionSprites) {
-        this.emotionSprites = emotionSprites;
     }
 
     public RpgSchemaConfig getRpgSchema() {

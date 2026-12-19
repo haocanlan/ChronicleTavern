@@ -212,9 +212,11 @@ public class ContextOrchestratorService {
             appendSection(sb, "角色简介", replacePlaceholders(character.getDescription(), charName, userName));
             appendSection(sb, "性格设定", replacePlaceholders(character.getPersonality(), charName, userName));
             appendSection(sb, "场景背景", replacePlaceholders(character.getScenario(), charName, userName));
-            appendSection(sb, "示例对话", replacePlaceholders(character.getExampleDialogue(), charName, userName));
-            appendSection(sb, "角色系统提示", replacePlaceholders(character.getSystemPrompt(), charName, userName));
+            appendSection(sb, "本局小目标", replacePlaceholders(character.getStoryGoal(), charName, userName));
         }
+
+        sb.append("\n\n【短剧本节奏指引】\n");
+        sb.append("本局为 5–15 分钟轻量互动短剧本，请在约 8–15 轮对话内围绕「本局小目标」自然推进剧情（前几轮建立互动张力与线索，中段制造关键抉择与情感/冲突升温，后段朝目标达成或戏剧性收束自然演进），每轮回复保持画面感与互动钩子，避免原地打转。");
 
         sb.append("\n\n【玩家人设】\n");
         sb.append("玩家名称：").append(userName);
@@ -377,12 +379,6 @@ public class ContextOrchestratorService {
             }
         }
 
-        List<String> tags = rpgSnapshot.getStatusTags();
-        sb.append("\n- 状态标签：").append(tags != null && !tags.isEmpty() ? String.join("、", tags) : "无");
-
-        List<String> items = rpgSnapshot.getItems();
-        sb.append("\n- 物品栏：").append(items != null && !items.isEmpty() ? String.join("、", items) : "空");
-
         if (activeMilestones != null && !activeMilestones.isEmpty()) {
             sb.append("\n\n【已解锁/生效的隐藏人设与阶段指令（请在本次演绎中自然体现）】");
             for (RpgUnlockedMilestone milestone : activeMilestones) {
@@ -414,16 +410,15 @@ public class ContextOrchestratorService {
 
         StringBuilder sb = new StringBuilder();
         sb.append("【RPG 状态协议指令】\n");
-        sb.append("请在完成全部沉浸式剧情正文后，在回复最末尾单独附带一个 <rpg_state>...</rpg_state> JSON 块，用于汇报本回合的数值增减、情绪、状态标签与物品栏变动（该标签会被服务端静默拦截，不会展示在聊天气泡中）。\n");
+        sb.append("请在完成全部沉浸式剧情正文后，在回复最末尾单独附带一个 <rpg_state>...</rpg_state> JSON 块，用于汇报本回合的核心数值增减与当前情绪（该标签会被服务端静默拦截，不会展示在聊天气泡中）。\n");
         sb.append("输出格式：\n");
         sb.append("<rpg_state>\n");
-        sb.append("{\"stats\":{").append(sampleStat).append("},\"emotion\":\"happy\",\"addTags\":[],\"removeTags\":[],\"addItems\":[],\"removeItems\":[],\"reason\":\"简要说明本回合变化原因\"}\n");
+        sb.append("{\"stats\":{").append(sampleStat).append("},\"emotion\":\"happy\",\"reason\":\"简要说明本回合变化原因\"}\n");
         sb.append("</rpg_state>\n");
         sb.append("约束：\n");
         sb.append("1. stats 仅填写本回合的整数增减量（正为增、负为减，无变动可省略），仅允许使用以下属性 key：").append(allowedKeysText).append("。\n");
         sb.append("2. emotion 请选择最贴合本回合结尾的情绪标识（推荐：neutral / happy / shy / angry / sad / surprised）。\n");
-        sb.append("3. addTags / removeTags 用于增删状态标签；addItems / removeItems 用于增删物品栏道具。\n");
-        sb.append("4. <rpg_state> 内部必须是严格合法的 JSON 对象，切勿在标签内附带注释或多余文字。");
+        sb.append("3. <rpg_state> 内部必须是严格合法的 JSON 对象，切勿在标签内附带注释或多余文字。");
         return sb.toString();
     }
 

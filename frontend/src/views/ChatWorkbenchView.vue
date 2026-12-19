@@ -109,10 +109,8 @@ const lastTrimmedHistoryCount = ref(0)
 const lastEstimatedTokens = ref<number | null>(null)
 const lastEffectiveBudget = ref<number | null>(null)
 const lastRpgDelta = ref<RpgStateDelta | null>(null)
-const highlightedItems = ref<string[]>([])
 const rpgAdjustVisible = ref(false)
 const savingRpgAdjust = ref(false)
-let highlightItemsTimer: ReturnType<typeof setTimeout> | null = null
 
 const activeSessionId = computed(() => activeDetail.value?.session.id ?? null)
 
@@ -129,12 +127,7 @@ function resetTelemetry() {
   lastEstimatedTokens.value = null
   lastEffectiveBudget.value = null
   lastRpgDelta.value = null
-  highlightedItems.value = []
   forkTargetNode.value = null
-  if (highlightItemsTimer) {
-    clearTimeout(highlightItemsTimer)
-    highlightItemsTimer = null
-  }
 }
 
 function syncLastRpgDeltaFromDetail(detail: ChatSessionDetail | null) {
@@ -150,18 +143,6 @@ function syncLastRpgDeltaFromDetail(detail: ChatSessionDetail | null) {
     }
   }
   lastRpgDelta.value = null
-}
-
-function flashAddedItems(addedItems: string[] | undefined) {
-  if (!addedItems || addedItems.length === 0) return
-  if (highlightItemsTimer) {
-    clearTimeout(highlightItemsTimer)
-  }
-  highlightedItems.value = [...addedItems]
-  highlightItemsTimer = setTimeout(() => {
-    highlightedItems.value = []
-    highlightItemsTimer = null
-  }, 3200)
 }
 
 function notifyUnlockedMilestones(milestones: RpgUnlockedMilestone[] | undefined) {
@@ -508,7 +489,6 @@ async function runStreamingOperation(
             activeDetail.value.activeRpgState = evt.snapshot
           }
           lastRpgDelta.value = evt.delta
-          flashAddedItems(evt.delta?.addedItems)
           notifyUnlockedMilestones(evt.newlyUnlockedMilestones)
         },
         onDone: (evt) => {
@@ -891,7 +871,6 @@ async function handleSubmitRpgAdjust(payload: UpdateRpgStatePayload) {
     activeDetail.value.activeRpgState = res.activeRpgState
     upsertMessageNode(res.node)
     lastRpgDelta.value = res.delta
-    flashAddedItems(res.delta?.addedItems)
     notifyUnlockedMilestones(res.newlyUnlockedMilestones)
     rpgAdjustVisible.value = false
     ElMessage.success('当前节点 RPG 状态快照已更新')
@@ -926,10 +905,6 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
-  if (highlightItemsTimer) {
-    clearTimeout(highlightItemsTimer)
-    highlightItemsTimer = null
-  }
   if (streaming.value && activeDetail.value) {
     stopChatStreamApi(activeDetail.value.session.id, activeStreamId.value).catch(() => {})
     abortController?.abort()
@@ -1045,12 +1020,7 @@ onBeforeUnmount(() => {
       >
         <ChatRightSidebar
           :detail="activeDetail"
-          :last-matched-entries="lastMatchedEntries"
-          :last-trimmed-history-count="lastTrimmedHistoryCount"
-          :last-estimated-tokens="lastEstimatedTokens"
-          :last-effective-budget="lastEffectiveBudget"
           :last-rpg-delta="lastRpgDelta"
-          :highlighted-items="highlightedItems"
           :streaming="streaming"
           @open-rpg-adjust="openRpgAdjustDialog"
         />

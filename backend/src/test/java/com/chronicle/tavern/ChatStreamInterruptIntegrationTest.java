@@ -382,7 +382,8 @@ class ChatStreamInterruptIntegrationTest {
         JsonNode detail = getJson("/api/chat/sessions/" + sessionId, token).path("data");
         assertThat(detail.path("activeRpgState").path("stats").path("affection").asInt()).isEqualTo(35);
         assertThat(detail.path("activeRpgState").path("emotion").asText()).isEqualTo("happy");
-        assertThat(detail.path("activeRpgState").path("items").toString()).contains("热茶");
+        assertThat(detail.path("activeRpgState").has("items")).isFalse();
+        assertThat(detail.path("activeRpgState").has("statusTags")).isFalse();
 
         JsonNode messages = detail.path("messages");
         JsonNode interruptedNode = messages.get(messages.size() - 1);
@@ -401,8 +402,6 @@ class ChatStreamInterruptIntegrationTest {
                 "enabled", true,
                 "mode", "ROMANCE",
                 "stats", List.of(Map.of("key", "affection", "label", "好感度", "initialValue", 20, "minValue", 0, "maxValue", 100)),
-                "statusTags", List.of("初识旅人"),
-                "initialItems", List.of("酒馆钥匙"),
                 "triggerRules", List.of()
         ));
         JsonNode res = postJson("/api/characters", token, body);

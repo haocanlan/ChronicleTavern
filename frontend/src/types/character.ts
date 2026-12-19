@@ -2,7 +2,7 @@ export type RpgMode = 'NONE' | 'ROMANCE' | 'TRPG' | 'CUSTOM'
 
 export type RpgTriggerMode = 'ONCE' | 'DYNAMIC'
 
-export type RpgConditionType = 'STAT_COMPARE' | 'STATUS_HAS' | 'ITEM_HAS'
+export type RpgConditionType = 'STAT_COMPARE'
 
 export type RpgComparisonOperator = '>=' | '>' | '<=' | '<' | '==' | '!='
 
@@ -19,7 +19,6 @@ export interface RpgTriggerCondition {
   statKey?: string | null
   operator?: RpgComparisonOperator | null
   targetValue?: number | null
-  tagOrItem?: string | null
 }
 
 export interface RpgTriggerRule {
@@ -37,8 +36,6 @@ export interface RpgSchemaConfig {
   mode: RpgMode
   templateKey?: string | null
   stats: RpgStatDefinition[]
-  statusTags: string[]
-  initialItems: string[]
   triggerRules: RpgTriggerRule[]
 }
 
@@ -61,11 +58,9 @@ export interface CharacterCardRequest {
   description?: string | null
   personality?: string | null
   scenario?: string | null
+  storyGoal?: string | null
   firstMessage?: string | null
-  exampleDialogue?: string | null
-  systemPrompt?: string | null
   avatarUrl?: string | null
-  emotionSprites?: Record<string, string>
   rpgSchema?: RpgSchemaConfig | null
   defaultWorldbookId?: number | null
   tags?: string[]
@@ -78,11 +73,9 @@ export interface CharacterCardResponse {
   description: string | null
   personality: string | null
   scenario: string | null
+  storyGoal: string | null
   firstMessage: string | null
-  exampleDialogue: string | null
-  systemPrompt: string | null
   avatarUrl: string | null
-  emotionSprites: Record<string, string>
   rpgSchema: RpgSchemaConfig | null
   defaultWorldbookId: number | null
   defaultWorldbookTitle?: string | null
@@ -100,8 +93,6 @@ export function createEmptyRpgSchema(): RpgSchemaConfig {
     mode: 'NONE',
     templateKey: null,
     stats: [],
-    statusTags: [],
-    initialItems: [],
     triggerRules: []
   }
 }
@@ -121,19 +112,16 @@ export function cloneRpgSchema(schema: RpgSchemaConfig | null | undefined): RpgS
       minValue: Number(stat.minValue ?? 0),
       maxValue: Number(stat.maxValue ?? 100)
     })),
-    statusTags: [...(schema.statusTags || [])],
-    initialItems: [...(schema.initialItems || [])],
     triggerRules: (schema.triggerRules || []).map((rule) => ({
       id: rule.id || `rule-${Math.random().toString(36).slice(2, 8)}`,
       name: rule.name || '',
       enabled: rule.enabled !== false,
       triggerMode: rule.triggerMode || 'ONCE',
       condition: {
-        type: rule.condition?.type || 'STAT_COMPARE',
+        type: 'STAT_COMPARE',
         statKey: rule.condition?.statKey ?? null,
         operator: rule.condition?.operator ?? '>=',
-        targetValue: rule.condition?.targetValue ?? 0,
-        tagOrItem: rule.condition?.tagOrItem ?? null
+        targetValue: rule.condition?.targetValue ?? 0
       },
       hiddenPersonaInjection: rule.hiddenPersonaInjection || '',
       milestoneTitle: rule.milestoneTitle || ''

@@ -1,44 +1,20 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import {
-  CollectionTag,
-  Cpu,
-  EditPen,
-  Goods,
-  Lock,
-  Reading,
-  StarFilled,
-  Trophy,
-  User
-} from '@element-plus/icons-vue'
+import { computed } from 'vue'
+import { EditPen } from '@element-plus/icons-vue'
 import { resolveMediaUrl } from '@/api/http'
-import { useAuthStore } from '@/stores/auth'
-import { getEmotionMeta, resolveEmotionPortrait } from '@/utils/rpgEmotion'
+import { getEmotionMeta, resolveCharacterPortraitUrl } from '@/utils/rpgEmotion'
 import type { RpgTriggerRule } from '@/types/character'
-import type {
-  ChatSessionDetail,
-  MatchedWorldbookEntryInfo,
-  RpgStatChange,
-  RpgStateDelta
-} from '@/types/chat'
+import type { ChatSessionDetail, RpgStatChange, RpgStateDelta } from '@/types/chat'
 
 const props = defineProps<{
   detail: ChatSessionDetail | null
-  lastMatchedEntries: MatchedWorldbookEntryInfo[]
-  lastTrimmedHistoryCount: number
-  lastEstimatedTokens: number | null
-  lastEffectiveBudget: number | null
   lastRpgDelta: RpgStateDelta | null
-  highlightedItems?: string[]
   streaming?: boolean
 }>()
 
 const emit = defineEmits<{
   (e: 'open-rpg-adjust'): void
 }>()
-
-const authStore = useAuthStore()
-const showFullBio = ref(false)
 
 const character = computed(() => props.detail?.character ?? null)
 const rpgSchema = computed(() => character.value?.rpgSchema ?? null)
@@ -48,23 +24,23 @@ const rpgState = computed(() => props.detail?.activeRpgState ?? null)
 const currentEmotion = computed(() => (rpgState.value?.emotion || 'neutral').trim().toLowerCase())
 const emotionMeta = computed(() => getEmotionMeta(currentEmotion.value))
 
-const activePortrait = computed(() =>
-  resolveEmotionPortrait(
-    character.value,
-    props.detail?.session.characterAvatarUrl,
-    rpgEnabled.value ? currentEmotion.value : 'neutral'
-  )
+const portraitUrl = computed(() =>
+  resolveCharacterPortraitUrl(character.value, props.detail?.session.characterAvatarUrl)
+)
+
+const characterDisplayName = computed(
+  () => character.value?.name || props.detail?.session.characterName || '角色'
 )
 
 const rpgModeLabel = computed(() => {
-  if (!rpgEnabled.value) return '纯剧情扮演'
+  if (!rpgEnabled.value) return '纯剧情'
   switch (rpgSchema.value?.mode) {
     case 'ROMANCE':
-      return '恋爱养成'
+      return '恋爱'
     case 'TRPG':
-      return '跑团冒险'
+      return '冒险'
     default:
-      return '自定义 RPG'
+      return '互动 RPG'
   }
 })
 
@@ -83,9 +59,7 @@ const statItems = computed(() => {
   const currentStats = rpgState.value?.stats || {}
   return defs.map((def) => {
     const val =
-      typeof currentStats[def.key] === 'number'
-        ? currentStats[def.key]
-        : def.initialValue
+      typeof currentStats[def.key] === 'number' ? currentStats[def.key] : def.initialValue
     const span = Math.max(1, def.maxValue - def.minValue)
     const pct = Math.max(0, Math.min(100, Math.round(((val - def.minValue) / span) * 100)))
     const change = deltaByStatKey.value.get(def.key) || null
@@ -103,28 +77,13 @@ const statItems = computed(() => {
   })
 })
 
-const statusTags = computed(() => {
-  if (rpgState.value && Array.isArray(rpgState.value.statusTags)) {
-    return rpgState.value.statusTags
-  }
-  return rpgSchema.value?.statusTags || []
-})
-
-const inventoryItems = computed(() => {
-  if (rpgState.value && Array.isArray(rpgState.value.items)) {
-    return rpgState.value.items
-  }
-  return rpgSchema.value?.initialItems || []
-})
-
-const highlightedItemSet = computed(() => new Set(props.highlightedItems || []))
-
-const milestoneCards = computed(() => {
+const milestoneItems = computed(() => {
   const rules = (rpgSchema.value?.triggerRules || []).filter((r) => r.enabled !== false)
   const unlockedSet = new Set(rpgState.value?.unlockedRuleIds || [])
   const activeSet = new Set(rpgState.value?.activeRuleIds || rpgState.value?.unlockedRuleIds || [])
   return rules.map((rule) => {
-    const isActive = activeSet.has(rule.id) || (rule.triggerMode === 'ONCE' && unlockedSet.has(rule.id))
+    const isActive =
+      activeSet.has(rule.id) || (rule.triggerMode === 'ONCE' && unlockedSet.has(rule.id))
     return {
       rule,
       isActive,
@@ -133,36 +92,23 @@ const milestoneCards = computed(() => {
   })
 })
 
-const activeMilestoneCount = computed(() => milestoneCards.value.filter((m) => m.isActive).length)
-
-const budgetPercent = computed(() => {
-  if (props.lastEstimatedTokens === null || !props.lastEffectiveBudget) return 0
-  return Math.min(100, Math.round((props.lastEstimatedTokens / props.lastEffectiveBudget) * 100))
-})
-
-const playerDisplayName = computed(
-  () =>
-    props.detail?.persona?.name ||
-    authStore.user?.nickname ||
-    authStore.user?.username ||
-    '旅人'
-)
+const activeMilestoneCount = computed(() => milestoneItems.value.filter((m) => m.isActive).length)
 
 function formatRuleCondition(rule: RpgTriggerRule): string {
   const c = rule.condition
-  if (!c) return ''
-  if (c.type === 'STAT_COMPARE') {
-    const statDef = rpgSchema.value?.stats?.find((s) => s.key === c.statKey)
-    const label = statDef?.label || c.statKey || '属性'
-    return `${label} ${c.operator || '>='} ${c.targetValue ?? 0}`
+  if (!c || c.type !== 'STAT_COMPARE') return ''
+  const statDef = rpgSchema.value?.stats?.find((s) => s.key === c.statKey)
+  const label = statDef?.label || c.statKey || '数值'
+  const opMap: Record<string, string> = {
+    '>=': '≥',
+    '<=': '≤',
+    '>': '>',
+    '<': '<',
+    '==': '=',
+    '!=': '≠'
   }
-  if (c.type === 'STATUS_HAS') {
-    return `状态包含「${c.tagOrItem || ''}」`
-  }
-  if (c.type === 'ITEM_HAS') {
-    return `持有道具「${c.tagOrItem || ''}」`
-  }
-  return ''
+  const op = opMap[c.operator || '>='] || c.operator || '≥'
+  return `${label} ${op} ${c.targetValue ?? 0}`
 }
 
 function formatDelta(val: number): string {
@@ -172,521 +118,301 @@ function formatDelta(val: number): string {
 
 <template>
   <aside
-    class="tavern-glass rounded-2xl flex flex-col h-full min-h-0 overflow-hidden"
+    class="rounded-2xl border flex flex-col h-full min-h-0 overflow-hidden"
+    style="
+      background: var(--tavern-bg-inspector);
+      border-color: var(--tavern-border-subtle);
+    "
     data-testid="chat-right-sidebar"
   >
+    <!-- Empty Inspector Placeholder -->
     <div
       v-if="!detail"
       class="flex-1 flex flex-col items-center justify-center p-6 text-center space-y-2"
     >
       <div class="text-sm font-semibold" style="color: var(--tavern-text-secondary)">
-        角色档案与 RPG 状态面板
+        角色状态检查器
       </div>
-      <p class="text-xs m-0" style="color: var(--tavern-text-muted)">
-        选择或开启对话后，这里将实时呈现情绪差分立绘、RPG 数值进度条、物品栏动画、已解锁里程碑与手动纠偏入口。
+      <p class="text-xs m-0 leading-relaxed" style="color: var(--tavern-text-muted)">
+        开启短剧本后，这里将实时呈现情绪氛围、本局小目标、核心数值与剧情里程碑。
       </p>
     </div>
 
-    <div v-else class="flex-1 overflow-y-auto p-3.5 space-y-4 min-h-0">
-      <!-- Character Emotion-Reactive Portrait Card -->
-      <div
-        class="rounded-2xl overflow-hidden border transition-all duration-500"
-        :style="{
-          background: 'var(--tavern-surface)',
-          borderColor: rpgEnabled ? emotionMeta.borderColor : 'var(--tavern-border)',
-          boxShadow: rpgEnabled ? emotionMeta.auraShadow : 'none'
-        }"
+    <!-- 4-Layer Pro App Inspector -->
+    <div v-else class="flex-1 overflow-y-auto min-h-0 flex flex-col">
+      <!-- LAYER 1: Wide Single Portrait + Ambient Mood Glow + Frosted Mood Pill -->
+      <section
+        class="relative shrink-0 overflow-hidden"
         data-testid="right-panel-portrait-card"
       >
+        <!-- Subtle Ambient Mood Glow behind portrait -->
         <div
-          class="relative h-48 w-full flex items-center justify-center overflow-hidden transition-all duration-500"
+          class="relative h-52 w-full overflow-hidden transition-all duration-500"
           :style="{
             background: rpgEnabled
               ? emotionMeta.backdropGradient
-              : 'radial-gradient(circle at 50% 35%, rgba(217, 155, 56, 0.24), rgba(16, 13, 20, 0.92))'
+              : 'radial-gradient(circle at 50% 25%, var(--tavern-accent-soft), var(--tavern-bg-inspector))'
           }"
         >
-          <Transition name="portrait-fade" mode="out-in">
-            <img
-              v-if="activePortrait.url"
-              :key="activePortrait.url"
-              :src="resolveMediaUrl(activePortrait.url)"
-              :alt="character?.name || detail.session.characterName"
-              class="w-full h-full object-cover"
-              data-testid="right-panel-character-avatar"
-            />
-            <div
-              v-else
-              key="fallback-initial"
-              class="w-20 h-20 rounded-2xl flex items-center justify-center text-3xl font-bold tavern-amber-glow"
-              style="background: var(--tavern-accent-soft); color: var(--tavern-accent-bright)"
+          <img
+            v-if="portraitUrl"
+            :src="resolveMediaUrl(portraitUrl)"
+            :alt="characterDisplayName"
+            class="w-full h-full object-cover"
+            data-testid="right-panel-character-avatar"
+          />
+          <div
+            v-else
+            class="w-full h-full flex items-center justify-center"
+          >
+            <span
+              class="text-5xl font-bold select-none opacity-85"
+              style="color: var(--tavern-accent)"
             >
-              {{ (character?.name || detail.session.characterName).slice(0, 1) }}
-            </div>
-          </Transition>
+              {{ characterDisplayName.slice(0, 1).toUpperCase() }}
+            </span>
+          </div>
 
-          <!-- Live Emotion Badge -->
+          <!-- Ambient Mood Top-Edge Glow Wash -->
           <div
             v-if="rpgEnabled"
-            class="absolute top-2.5 right-2.5 px-2.5 py-1 rounded-full text-[11px] font-semibold flex items-center gap-1.5 backdrop-blur-md transition-all duration-300"
-            :style="{
-              background: 'rgba(13, 11, 16, 0.72)',
-              color: emotionMeta.color,
-              border: `1px solid ${emotionMeta.borderColor}`
-            }"
-            data-testid="right-panel-emotion-badge"
-          >
-            <span
-              class="w-2 h-2 rounded-full animate-pulse"
-              :style="{ background: emotionMeta.color }"
-            />
-            <span>{{ emotionMeta.label }}</span>
-            <span class="text-[9px] opacity-75">
-              {{ activePortrait.isEmotionSprite ? '差分立绘' : '微光联动' }}
-            </span>
-          </div>
+            class="absolute inset-0 pointer-events-none transition-all duration-500"
+            :style="{ background: emotionMeta.ambientGlow }"
+          />
 
+          <!-- Bottom Readability Scrim -->
           <div
-            class="absolute inset-x-0 bottom-0 px-3.5 py-2.5"
-            style="background: linear-gradient(to top, rgba(13, 11, 16, 0.92), transparent)"
-          >
-            <div class="flex items-center justify-between gap-2">
-              <div class="text-base font-bold truncate" style="color: #f4ede2">
-                {{ character?.name || detail.session.characterName }}
+            class="absolute inset-x-0 bottom-0 h-24 pointer-events-none"
+            style="background: linear-gradient(to top, rgba(10, 10, 12, 0.92) 0%, rgba(10, 10, 12, 0.35) 55%, transparent 100%)"
+          />
+
+          <!-- Bottom Overlay Row: Name (Left) + Frosted Mood Pill (Right, NO animate-pulse) -->
+          <div class="absolute inset-x-0 bottom-0 px-4 pb-3.5 pt-2 flex items-end justify-between gap-2">
+            <div class="min-w-0">
+              <div class="text-[16px] font-semibold tracking-[-0.015em] truncate text-[#f5f5f7]">
+                {{ characterDisplayName }}
               </div>
-              <span class="text-[10px] px-2 py-0.5 rounded-full tavern-badge-gold shrink-0">
+              <div class="text-[11px] text-[#a1a1a6] mt-0.5">
                 {{ rpgModeLabel }}
-              </span>
+              </div>
+            </div>
+
+            <div
+              v-if="rpgEnabled"
+              class="px-2.5 py-1 rounded-full text-[11px] font-medium flex items-center gap-1.5 shrink-0 transition-colors duration-300"
+              :style="{
+                background: 'rgba(18, 18, 20, 0.68)',
+                backdropFilter: 'blur(16px) saturate(160%)',
+                WebkitBackdropFilter: 'blur(16px) saturate(160%)',
+                color: '#f5f5f7',
+                border: `1px solid ${emotionMeta.borderColor}`
+              }"
+              data-testid="right-panel-emotion-badge"
+            >
+              <span
+                class="w-1.5 h-1.5 rounded-full shrink-0"
+                :style="{ background: emotionMeta.color }"
+              />
+              <span>{{ emotionMeta.label }}</span>
             </div>
           </div>
         </div>
+      </section>
 
-        <div class="p-3 space-y-2">
-          <div v-if="character?.tags && character.tags.length > 0" class="flex flex-wrap gap-1">
-            <span
-              v-for="tag in character.tags"
-              :key="tag"
-              class="text-[10px] px-2 py-0.5 rounded-full"
-              style="background: rgba(255, 255, 255, 0.06); color: var(--tavern-text-secondary); border: 1px solid var(--tavern-border-subtle)"
-            >
-              #{{ tag }}
-            </span>
+      <!-- LAYER 2: Pinned 「本局小目标」 Warm-Gold Left-Bar Focus Block -->
+      <section
+        class="px-4 py-4 border-t"
+        style="border-color: var(--tavern-border-subtle)"
+        data-testid="right-panel-story-goal"
+      >
+        <div
+          class="pl-3 space-y-1"
+          style="border-left: 2.5px solid var(--tavern-accent)"
+        >
+          <div
+            class="text-[11px] font-semibold tracking-[0.04em]"
+            style="color: var(--tavern-accent)"
+          >
+            本局小目标
           </div>
-
           <p
-            v-if="character?.description"
-            class="text-xs m-0 leading-relaxed"
-            :class="showFullBio ? '' : 'line-clamp-3'"
-            style="color: var(--tavern-text-secondary)"
+            class="text-[13px] leading-[1.55] m-0 font-medium"
+            style="color: var(--tavern-text-primary)"
           >
-            {{ character.description }}
+            {{ character?.storyGoal || '在 8–15 轮互动中自由探索并推进本局短剧情。' }}
           </p>
-
-          <p
-            v-if="showFullBio && character?.scenario"
-            class="text-xs m-0 pt-1.5 border-t leading-relaxed"
-            style="border-color: var(--tavern-border-subtle); color: var(--tavern-text-muted)"
-          >
-            <strong style="color: var(--tavern-accent-bright)">场景：</strong>{{ character.scenario }}
-          </p>
-
-          <button
-            v-if="character?.description || character?.scenario"
-            type="button"
-            class="text-[11px] bg-transparent border-0 p-0 cursor-pointer"
-            style="color: var(--tavern-accent-bright)"
-            @click="showFullBio = !showFullBio"
-          >
-            {{ showFullBio ? '收起角色简介' : '展开场景与简介' }}
-          </button>
         </div>
-      </div>
+      </section>
 
-      <!-- Dynamic RPG Status Engine Panel -->
-      <div
-        class="rounded-xl p-3 space-y-3 border"
-        style="background: var(--tavern-surface); border-color: var(--tavern-border-subtle)"
+      <!-- LAYER 3: Apple Health-Style 6px Core Stats + Lightweight Top-Right Edit Icon -->
+      <section
+        class="px-4 py-4 border-t space-y-3.5"
+        style="border-color: var(--tavern-border-subtle)"
         data-testid="right-panel-rpg-card"
       >
         <div class="flex items-center justify-between gap-2">
-          <div class="text-xs font-bold flex items-center gap-1.5" style="color: var(--tavern-text-primary)">
-            <el-icon :size="14" style="color: var(--tavern-accent-bright)"><StarFilled /></el-icon>
-            <span>RPG 动态状态面板</span>
-          </div>
-          <el-button
+          <span
+            class="text-[12px] font-semibold tracking-wide"
+            style="color: var(--tavern-text-secondary)"
+          >
+            核心数值
+          </span>
+
+          <button
             v-if="rpgEnabled"
-            size="small"
-            type="primary"
-            plain
-            :icon="EditPen"
+            type="button"
+            class="w-7 h-7 rounded-lg border-0 bg-transparent flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--tavern-bg-hover)] disabled:opacity-40 disabled:cursor-not-allowed"
+            style="color: var(--tavern-text-secondary)"
+            title="手动微调核心数值与情绪"
             :disabled="streaming"
             data-testid="open-rpg-adjust-btn"
             @click="emit('open-rpg-adjust')"
           >
-            手动微调
-          </el-button>
-          <span v-else class="text-[10px] px-1.5 py-0.5 rounded tavern-badge-gold">
-            {{ rpgModeLabel }}
-          </span>
+            <el-icon :size="14"><EditPen /></el-icon>
+          </button>
         </div>
 
         <div
           v-if="!rpgEnabled"
-          class="text-xs py-2"
+          class="text-xs leading-relaxed"
           style="color: var(--tavern-text-muted)"
         >
-          该角色卡当前为纯剧情扮演模式，未启用 RPG 数值与物品栏体系。
+          纯剧情模式 · 无数值追踪
         </div>
 
         <template v-else>
-          <!-- Latest Turn Change Reason Banner -->
-          <div
-            v-if="lastRpgDelta && lastRpgDelta.reason"
-            class="rounded-lg px-2.5 py-2 text-[11px] leading-relaxed border"
-            :style="
-              lastRpgDelta.degraded
-                ? {
-                    background: 'rgba(148, 163, 184, 0.1)',
-                    borderColor: 'var(--tavern-border-subtle)',
-                    color: 'var(--tavern-text-muted)'
-                  }
-                : {
-                    background: 'var(--tavern-accent-soft)',
-                    borderColor: 'var(--tavern-border)',
-                    color: 'var(--tavern-text-secondary)'
-                  }
-            "
-            data-testid="rpg-last-reason"
-          >
-            <div class="flex items-center justify-between gap-1 mb-0.5">
-              <span class="font-semibold" style="color: var(--tavern-accent-bright)">
-                {{ lastRpgDelta.source === 'MANUAL' ? '最近手动纠偏' : '最近变动原因' }}
-              </span>
-              <span v-if="lastRpgDelta.degraded" class="text-[10px]">降级沿用</span>
-            </div>
-            <div>{{ lastRpgDelta.reason }}</div>
-          </div>
-
-          <!-- Numeric Stats with Animated Progress Bars & Delta Pills -->
-          <div v-if="statItems.length > 0" class="space-y-2.5">
+          <div v-if="statItems.length > 0" class="space-y-3.5">
             <div
               v-for="stat in statItems"
               :key="stat.key"
-              class="space-y-1"
+              class="space-y-1.5"
               :data-testid="`rpg-stat-row-${stat.key}`"
             >
-              <div class="flex items-center justify-between gap-1 text-xs">
-                <span class="truncate" style="color: var(--tavern-text-secondary)">{{ stat.label }}</span>
-                <div class="flex items-center gap-1.5 shrink-0">
+              <div class="flex items-baseline justify-between gap-2 text-[12.5px]">
+                <span class="truncate font-medium" style="color: var(--tavern-text-primary)">
+                  {{ stat.label }}
+                </span>
+                <div class="flex items-center gap-1.5 shrink-0 tabular-nums">
                   <span
                     v-if="stat.change && stat.change.actualDelta !== 0"
-                    class="text-[10px] px-1.5 py-0.2 rounded-full font-bold"
-                    :class="stat.change.actualDelta > 0 ? 'rpg-badge-pos' : 'rpg-badge-neg'"
+                    class="text-[11px] font-semibold"
+                    :style="{
+                      color:
+                        stat.change.actualDelta > 0
+                          ? 'var(--tavern-positive)'
+                          : 'var(--tavern-negative)'
+                    }"
                     :title="stat.change.clamped ? '已按属性上下限自动裁剪' : undefined"
                   >
                     {{ formatDelta(stat.change.actualDelta) }}
                   </span>
-                  <span class="font-bold" style="color: var(--tavern-accent-bright)">
+                  <span class="text-[13px] font-semibold" style="color: var(--tavern-text-primary)">
                     {{ stat.value }}
-                    <span class="text-[10px] font-normal" style="color: var(--tavern-text-muted)">
-                      / {{ stat.maxValue }}
-                    </span>
+                  </span>
+                  <span class="text-[11px]" style="color: var(--tavern-text-muted)">
+                    / {{ stat.maxValue }}
                   </span>
                 </div>
               </div>
-              <div class="h-2 rounded-full overflow-hidden" style="background: rgba(255, 255, 255, 0.08)">
+
+              <!-- 6px Apple Health-style sleek progress track -->
+              <div
+                class="h-[6px] w-full rounded-full overflow-hidden"
+                style="background: var(--tavern-bg-pill)"
+              >
                 <div
-                  class="h-full rounded-full transition-all duration-500 ease-out"
+                  class="h-full rounded-full transition-[width] duration-500 ease-out"
                   :style="{
                     width: `${stat.percent}%`,
                     background: stat.isDangerStat
-                      ? 'linear-gradient(90deg, #dc2626 0%, #f87171 100%)'
-                      : 'linear-gradient(90deg, #b97d22 0%, #f2be66 100%)'
+                      ? 'var(--tavern-negative)'
+                      : 'var(--tavern-accent)'
                   }"
                 />
               </div>
             </div>
           </div>
 
-          <!-- Status Tags with Animated Transitions -->
-          <div class="space-y-1.5 pt-2 border-t" style="border-color: var(--tavern-border-subtle)">
-            <div class="text-[11px] flex items-center justify-between" style="color: var(--tavern-text-muted)">
-              <span class="inline-flex items-center gap-1">
-                <el-icon :size="12"><CollectionTag /></el-icon>
-                <span>状态标签</span>
-              </span>
-              <span>{{ statusTags.length }}</span>
-            </div>
-            <TransitionGroup
-              name="rpg-chip"
-              tag="div"
-              class="flex flex-wrap gap-1.5 min-h-[22px]"
-            >
-              <span
-                v-for="tag in statusTags"
-                :key="tag"
-                class="text-[11px] px-2 py-0.5 rounded-full tavern-badge-gold"
-              >
-                {{ tag }}
-              </span>
-            </TransitionGroup>
-            <div v-if="statusTags.length === 0" class="text-[11px]" style="color: var(--tavern-text-muted)">
-              暂无状态标签
-            </div>
-          </div>
-
-          <!-- Inventory Items with Add/Remove Animations -->
-          <div class="space-y-1.5 pt-2 border-t" style="border-color: var(--tavern-border-subtle)">
-            <div class="text-[11px] flex items-center justify-between" style="color: var(--tavern-text-muted)">
-              <span class="inline-flex items-center gap-1">
-                <el-icon :size="12"><Goods /></el-icon>
-                <span>物品栏</span>
-              </span>
-              <span>{{ inventoryItems.length }} 件</span>
-            </div>
-            <TransitionGroup
-              name="rpg-chip"
-              tag="div"
-              class="flex flex-wrap gap-1.5 min-h-[24px]"
-              data-testid="rpg-inventory-list"
-            >
-              <span
-                v-for="item in inventoryItems"
-                :key="item"
-                class="text-[11px] px-2 py-0.5 rounded-lg transition-all duration-300"
-                :class="highlightedItemSet.has(item) ? 'rpg-item-highlight' : ''"
-                style="background: rgba(255, 255, 255, 0.05); color: var(--tavern-text-primary); border: 1px solid var(--tavern-border-subtle)"
-              >
-                {{ item }}
-              </span>
-            </TransitionGroup>
-            <div v-if="inventoryItems.length === 0" class="text-[11px]" style="color: var(--tavern-text-muted)">
-              物品栏为空
-            </div>
-          </div>
-
-          <!-- Trigger Rules & Milestones -->
-          <div
-            v-if="milestoneCards.length > 0"
-            class="space-y-2 pt-2 border-t"
-            style="border-color: var(--tavern-border-subtle)"
-            data-testid="rpg-milestones-section"
+          <p
+            v-if="lastRpgDelta && lastRpgDelta.reason && !lastRpgDelta.degraded"
+            class="text-[11.5px] leading-relaxed m-0 pt-1"
+            style="color: var(--tavern-text-muted)"
+            data-testid="rpg-last-reason"
           >
-            <div class="text-[11px] flex items-center justify-between" style="color: var(--tavern-text-muted)">
-              <span class="inline-flex items-center gap-1">
-                <el-icon :size="12" style="color: var(--tavern-accent-bright)"><Trophy /></el-icon>
-                <span>命运里程碑与隐藏人设</span>
-              </span>
-              <span style="color: var(--tavern-accent-bright)">
-                {{ activeMilestoneCount }} / {{ milestoneCards.length }}
-              </span>
-            </div>
+            {{ lastRpgDelta.reason }}
+          </p>
+        </template>
+      </section>
 
-            <div class="space-y-1.5">
+      <!-- LAYER 4: Minimal Vertical-Dot Read-Only Milestones List -->
+      <section
+        v-if="rpgEnabled && milestoneItems.length > 0"
+        class="px-4 py-4 border-t space-y-3"
+        style="border-color: var(--tavern-border-subtle)"
+        data-testid="rpg-milestones-section"
+      >
+        <div class="flex items-center justify-between gap-2">
+          <span
+            class="text-[12px] font-semibold tracking-wide"
+            style="color: var(--tavern-text-secondary)"
+          >
+            剧情里程碑
+          </span>
+          <span
+            class="text-[11.5px] font-medium tabular-nums"
+            style="color: var(--tavern-accent)"
+          >
+            {{ activeMilestoneCount }} / {{ milestoneItems.length }}
+          </span>
+        </div>
+
+        <ul class="m-0 p-0 list-none space-y-3">
+          <li
+            v-for="item in milestoneItems"
+            :key="item.rule.id"
+            class="flex items-start gap-2.5"
+            :data-testid="`milestone-card-${item.rule.id}`"
+          >
+            <span
+              class="w-2.5 h-2.5 rounded-full mt-[4px] shrink-0 transition-all duration-300"
+              :style="
+                item.isActive
+                  ? {
+                      background: 'var(--tavern-accent)',
+                      boxShadow: '0 0 0 3px var(--tavern-accent-soft)'
+                    }
+                  : {
+                      background: 'transparent',
+                      border: '1.5px solid var(--tavern-border-strong)'
+                    }
+              "
+            />
+            <div class="min-w-0 flex-1">
               <div
-                v-for="mc in milestoneCards"
-                :key="mc.rule.id"
-                class="rounded-lg p-2 border transition-all duration-300"
-                :style="
-                  mc.isActive
-                    ? {
-                        background: 'linear-gradient(135deg, rgba(217, 155, 56, 0.16), rgba(245, 158, 11, 0.08))',
-                        borderColor: 'rgba(242, 190, 102, 0.42)'
-                      }
-                    : {
-                        background: 'rgba(255, 255, 255, 0.02)',
-                        borderColor: 'var(--tavern-border-subtle)',
-                        opacity: 0.72
-                      }
-                "
-                :data-testid="`milestone-card-${mc.rule.id}`"
+                class="text-[13px] leading-snug font-medium"
+                :style="{
+                  color: item.isActive
+                    ? 'var(--tavern-text-primary)'
+                    : 'var(--tavern-text-muted)'
+                }"
               >
-                <div class="flex items-center justify-between gap-1.5">
-                  <div class="flex items-center gap-1.5 min-w-0">
-                    <el-icon
-                      :size="12"
-                      :style="{ color: mc.isActive ? '#fbbf24' : 'var(--tavern-text-muted)' }"
-                    >
-                      <Trophy v-if="mc.isActive" />
-                      <Lock v-else />
-                    </el-icon>
-                    <span
-                      class="text-[11px] font-semibold truncate"
-                      :style="{ color: mc.isActive ? 'var(--tavern-accent-bright)' : 'var(--tavern-text-secondary)' }"
-                    >
-                      {{ mc.rule.milestoneTitle }}
-                    </span>
-                  </div>
-                  <span
-                    class="text-[9px] px-1.5 py-0.2 rounded-full shrink-0"
-                    :class="mc.isActive ? 'rpg-badge-milestone' : ''"
-                    :style="
-                      mc.isActive
-                        ? undefined
-                        : { background: 'rgba(255, 255, 255, 0.06)', color: 'var(--tavern-text-muted)' }
-                    "
-                  >
-                    {{
-                      mc.isActive
-                        ? mc.rule.triggerMode === 'ONCE'
-                          ? '已永久解锁'
-                          : '动态生效中'
-                        : '未触发'
-                    }}
-                  </span>
-                </div>
-                <div class="text-[10px] mt-0.5 pl-4" style="color: var(--tavern-text-muted)">
-                  条件：{{ mc.conditionText }}
-                </div>
+                {{ item.rule.milestoneTitle }}
+              </div>
+              <div
+                v-if="item.conditionText"
+                class="text-[11px] mt-0.5 tabular-nums"
+                :style="{
+                  color: item.isActive
+                    ? 'var(--tavern-accent)'
+                    : 'var(--tavern-text-muted)'
+                }"
+              >
+                {{ item.conditionText }}
               </div>
             </div>
-          </div>
-        </template>
-      </div>
-
-      <!-- Basic Session & Context Status Section -->
-      <div
-        class="rounded-xl p-3 space-y-2.5 border"
-        style="background: var(--tavern-surface); border-color: var(--tavern-border-subtle)"
-      >
-        <div class="text-xs font-bold flex items-center gap-1.5" style="color: var(--tavern-text-primary)">
-          <el-icon :size="14" style="color: var(--tavern-accent-bright)"><Cpu /></el-icon>
-          <span>基础会话状态</span>
-        </div>
-
-        <div class="space-y-1.5 text-xs">
-          <div class="flex items-center justify-between gap-2">
-            <span style="color: var(--tavern-text-muted)">当前模型</span>
-            <span class="font-medium truncate max-w-[165px]" style="color: var(--tavern-text-primary)">
-              {{ detail.model?.name || '默认模型' }}
-            </span>
-          </div>
-          <div class="flex items-center justify-between gap-2">
-            <span class="inline-flex items-center gap-1" style="color: var(--tavern-text-muted)">
-              <el-icon :size="12"><User /></el-icon>
-              玩家身份
-            </span>
-            <span class="font-medium truncate max-w-[165px]" style="color: var(--tavern-text-primary)">
-              {{ playerDisplayName }}
-            </span>
-          </div>
-          <div class="flex items-center justify-between gap-2">
-            <span style="color: var(--tavern-text-muted)">当前主线消息</span>
-            <span class="font-medium" style="color: var(--tavern-text-primary)">
-              {{ detail.messages.length }} 条
-            </span>
-          </div>
-          <div class="flex items-center justify-between gap-2">
-            <span style="color: var(--tavern-text-muted)">上下文预算</span>
-            <span class="font-medium" style="color: var(--tavern-text-primary)">
-              {{
-                lastEstimatedTokens !== null && lastEffectiveBudget !== null
-                  ? `${lastEstimatedTokens} / ${lastEffectiveBudget} tok`
-                  : `${detail.contextBudget.maxContextTokens} tok`
-              }}
-            </span>
-          </div>
-        </div>
-
-        <!-- Token Budget Usage Bar -->
-        <div v-if="lastEstimatedTokens !== null && lastEffectiveBudget !== null" class="space-y-1">
-          <div class="h-1.5 rounded-full overflow-hidden" style="background: rgba(255, 255, 255, 0.08)">
-            <div
-              class="h-full rounded-full transition-all duration-300"
-              :style="{
-                width: `${budgetPercent}%`,
-                background:
-                  budgetPercent > 85
-                    ? '#f59e0b'
-                    : 'linear-gradient(90deg, #d99b38 0%, #f2be66 100%)'
-              }"
-            />
-          </div>
-          <div
-            v-if="lastTrimmedHistoryCount > 0"
-            class="text-[11px]"
-            style="color: #93c5fd"
-          >
-            已按滑动窗口自动裁剪 {{ lastTrimmedHistoryCount }} 条早期历史，核心人设、世界书与 RPG 状态已完整保留。
-          </div>
-        </div>
-
-        <!-- Last Turn Matched Worldbook Entries -->
-        <div
-          v-if="lastMatchedEntries.length > 0"
-          class="pt-2 border-t space-y-1.5"
-          style="border-color: var(--tavern-border-subtle)"
-        >
-          <div class="text-[11px] font-semibold flex items-center gap-1" style="color: var(--tavern-text-secondary)">
-            <el-icon :size="12" style="color: var(--tavern-accent-bright)"><Reading /></el-icon>
-            <span>本轮注入世界书 ({{ lastMatchedEntries.length }})</span>
-          </div>
-          <div class="flex flex-wrap gap-1">
-            <span
-              v-for="item in lastMatchedEntries"
-              :key="item.entryId"
-              class="text-[10px] px-2 py-0.5 rounded-full"
-              :class="item.triggerMode === 'CONSTANT' ? 'tavern-badge-gold' : 'tavern-badge-keyword'"
-              :title="
-                item.matchedKeyword
-                  ? `${item.worldbookTitle} · 命中关键词「${item.matchedKeyword}」`
-                  : `${item.worldbookTitle} · 常驻词条`
-              "
-            >
-              {{ item.entryTitle }}
-              <template v-if="item.matchedKeyword">({{ item.matchedKeyword }})</template>
-            </span>
-          </div>
-        </div>
-      </div>
+          </li>
+        </ul>
+      </section>
     </div>
   </aside>
 </template>
-
-<style scoped>
-.portrait-fade-enter-active,
-.portrait-fade-leave-active {
-  transition: opacity 0.32s ease, transform 0.32s ease;
-}
-.portrait-fade-enter-from {
-  opacity: 0;
-  transform: scale(1.03);
-}
-.portrait-fade-leave-to {
-  opacity: 0;
-  transform: scale(0.98);
-}
-
-.rpg-chip-enter-active,
-.rpg-chip-leave-active {
-  transition: all 0.32s cubic-bezier(0.22, 1, 0.36, 1);
-}
-.rpg-chip-enter-from {
-  opacity: 0;
-  transform: translateY(-6px) scale(0.86);
-}
-.rpg-chip-leave-to {
-  opacity: 0;
-  transform: translateY(4px) scale(0.82);
-}
-
-.rpg-item-highlight {
-  border-color: rgba(251, 191, 36, 0.78) !important;
-  background: rgba(217, 155, 56, 0.28) !important;
-  color: #fde68a !important;
-  box-shadow: 0 0 14px rgba(251, 191, 36, 0.35);
-  animation: rpg-item-pop 0.6s ease;
-}
-
-@keyframes rpg-item-pop {
-  0% {
-    transform: scale(0.85);
-  }
-  55% {
-    transform: scale(1.08);
-  }
-  100% {
-    transform: scale(1);
-  }
-}
-</style>

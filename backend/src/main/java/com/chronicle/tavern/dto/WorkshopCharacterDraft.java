@@ -12,9 +12,8 @@ public class WorkshopCharacterDraft {
     private String description;
     private String personality;
     private String scenario;
+    private String storyGoal;
     private String firstMessage;
-    private String exampleDialogue;
-    private String systemPrompt;
     private String avatarUrl;
     private List<String> tags = new ArrayList<>();
     private RpgSchemaConfig rpgSchema;
@@ -51,28 +50,20 @@ public class WorkshopCharacterDraft {
         this.scenario = scenario;
     }
 
+    public String getStoryGoal() {
+        return storyGoal;
+    }
+
+    public void setStoryGoal(String storyGoal) {
+        this.storyGoal = storyGoal;
+    }
+
     public String getFirstMessage() {
         return firstMessage;
     }
 
     public void setFirstMessage(String firstMessage) {
         this.firstMessage = firstMessage;
-    }
-
-    public String getExampleDialogue() {
-        return exampleDialogue;
-    }
-
-    public void setExampleDialogue(String exampleDialogue) {
-        this.exampleDialogue = exampleDialogue;
-    }
-
-    public String getSystemPrompt() {
-        return systemPrompt;
-    }
-
-    public void setSystemPrompt(String systemPrompt) {
-        this.systemPrompt = systemPrompt;
     }
 
     public String getAvatarUrl() {

@@ -16,11 +16,9 @@ public class CharacterCard {
     private String description;
     private String personality;
     private String scenario;
+    private String storyGoal;
     private String firstMessage;
-    private String exampleDialogue;
-    private String systemPrompt;
     private String avatarUrl;
-    private String emotionSpritesJson;
     private String rpgSchemaJson;
     private Long defaultWorldbookId;
     private String tagsJson;
@@ -78,6 +76,14 @@ public class CharacterCard {
         this.scenario = scenario;
     }
 
+    public String getStoryGoal() {
+        return storyGoal;
+    }
+
+    public void setStoryGoal(String storyGoal) {
+        this.storyGoal = storyGoal;
+    }
+
     public String getFirstMessage() {
         return firstMessage;
     }
@@ -86,36 +92,12 @@ public class CharacterCard {
         this.firstMessage = firstMessage;
     }
 
-    public String getExampleDialogue() {
-        return exampleDialogue;
-    }
-
-    public void setExampleDialogue(String exampleDialogue) {
-        this.exampleDialogue = exampleDialogue;
-    }
-
-    public String getSystemPrompt() {
-        return systemPrompt;
-    }
-
-    public void setSystemPrompt(String systemPrompt) {
-        this.systemPrompt = systemPrompt;
-    }
-
     public String getAvatarUrl() {
         return avatarUrl;
     }
 
     public void setAvatarUrl(String avatarUrl) {
         this.avatarUrl = avatarUrl;
-    }
-
-    public String getEmotionSpritesJson() {
-        return emotionSpritesJson;
-    }
-
-    public void setEmotionSpritesJson(String emotionSpritesJson) {
-        this.emotionSpritesJson = emotionSpritesJson;
     }
 
     public String getRpgSchemaJson() {

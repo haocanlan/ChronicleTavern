@@ -9,15 +9,9 @@ import com.chronicle.tavern.security.CurrentUserContext;
 import com.chronicle.tavern.service.CharacterCardService;
 import com.chronicle.tavern.service.RpgTemplateService;
 import jakarta.validation.Valid;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
-import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.multipart.MultipartFile;
 
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 @RestController
@@ -66,7 +60,7 @@ public class CharacterCardController {
     @ResponseStatus(HttpStatus.CREATED)
     public ApiResponse<CharacterCardResponse> create(@Valid @RequestBody CharacterCardRequest request) {
         Long userId = CurrentUserContext.requireUserId();
-        return ApiResponse.ok("角色卡已创建", characterCardService.create(userId, request));
+        return ApiResponse.ok("短剧本已创建", characterCardService.create(userId, request));
     }
 
     @PutMapping("/{id}")
@@ -75,7 +69,7 @@ public class CharacterCardController {
             @Valid @RequestBody CharacterCardRequest request
     ) {
         Long userId = CurrentUserContext.requireUserId();
-        return ApiResponse.ok("角色卡已更新", characterCardService.update(id, userId, request));
+        return ApiResponse.ok("短剧本已更新", characterCardService.update(id, userId, request));
     }
 
     @DeleteMapping("/{id}")
@@ -83,58 +77,5 @@ public class CharacterCardController {
         Long userId = CurrentUserContext.requireUserId();
         characterCardService.delete(id, userId);
         return ApiResponse.ok();
-    }
-
-    @PostMapping("/import/json")
-    @ResponseStatus(HttpStatus.CREATED)
-    public ApiResponse<CharacterCardResponse> importJson(@RequestBody(required = false) String rawJson) {
-        Long userId = CurrentUserContext.requireUserId();
-        return ApiResponse.ok("SillyTavern V2 JSON 导入成功", characterCardService.importFromJson(userId, rawJson));
-    }
-
-    @PostMapping("/import/png")
-    @ResponseStatus(HttpStatus.CREATED)
-    public ApiResponse<CharacterCardResponse> importPng(@RequestParam("file") MultipartFile file) {
-        Long userId = CurrentUserContext.requireUserId();
-        return ApiResponse.ok("SillyTavern V2 PNG 导入成功", characterCardService.importFromPng(userId, file));
-    }
-
-    @PostMapping("/import/file")
-    @ResponseStatus(HttpStatus.CREATED)
-    public ApiResponse<CharacterCardResponse> importFile(@RequestParam("file") MultipartFile file) {
-        Long userId = CurrentUserContext.requireUserId();
-        return ApiResponse.ok("角色卡导入成功", characterCardService.importFromFile(userId, file));
-    }
-
-    @GetMapping("/{id}/export/json")
-    public ResponseEntity<byte[]> exportJson(@PathVariable Long id) {
-        Long userId = CurrentUserContext.requireUserId();
-        CharacterCardService.ExportPayload payload = characterCardService.exportAsJson(id, userId);
-        return ResponseEntity.ok()
-                .contentType(new MediaType("application", "json", StandardCharsets.UTF_8))
-                .header(HttpHeaders.CONTENT_DISPOSITION, buildContentDisposition(payload.cardName(), "json"))
-                .body(payload.bytes());
-    }
-
-    @GetMapping("/{id}/export/png")
-    public ResponseEntity<byte[]> exportPng(@PathVariable Long id) {
-        Long userId = CurrentUserContext.requireUserId();
-        CharacterCardService.ExportPayload payload = characterCardService.exportAsPng(id, userId);
-        return ResponseEntity.ok()
-                .contentType(MediaType.IMAGE_PNG)
-                .header(HttpHeaders.CONTENT_DISPOSITION, buildContentDisposition(payload.cardName(), "png"))
-                .body(payload.bytes());
-    }
-
-    private String buildContentDisposition(String cardName, String ext) {
-        String baseName = (cardName == null || cardName.isBlank()) ? "character-card" : cardName.trim();
-        String asciiSafe = baseName.replaceAll("[^a-zA-Z0-9._-]", "_")
-                .replaceAll("_+", "_")
-                .replaceAll("^_+|_+$", "");
-        if (asciiSafe.isEmpty()) {
-            asciiSafe = "character-card";
-        }
-        String encoded = URLEncoder.encode(baseName, StandardCharsets.UTF_8).replace("+", "%20");
-        return "attachment; filename=\"" + asciiSafe + "." + ext + "\"; filename*=UTF-8''" + encoded + "." + ext;
     }
 }

@@ -38,18 +38,18 @@ class RpgStateEngineIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void streamingInterceptionClampingDeduplicationAndTriggerInjectionAcrossTurns() throws Exception {
+    void streamingInterceptionStoryGoalInjectionClampingAndStatCompareTriggersAcrossTurns() throws Exception {
         TestUserSession user = registerUser("rpg_engine_user", "pass1234", "跑团旅人");
         WireMockServer wm = startWireMock();
-        Long wmModelId = createWireMockModel(user, "RPG WireMock", wm.baseUrl() + "/v1", "sk-rpg-test-123456", "gpt-rpg");
+        createWireMockModel(user, "RPG WireMock", wm.baseUrl() + "/v1", "sk-rpg-test-123456", "gpt-rpg");
 
-        Map<String, Object> rpgSchema = buildRichRpgSchema(50, 10, 80);
-        Long charId = createCharacterWithRpg(user, "莉莉丝", "星辉酒馆守密人", "夜幕降临，旅人请坐。", rpgSchema);
-        Long sessionId = createSession(user, charId, wmModelId);
+        Map<String, Object> rpgSchema = buildSlimRpgSchema(50, 30, 80);
+        String storyGoal = "在午夜钟声响起前赢得莉莉丝的信任并揭开星辉酒馆密室真相";
+        Long charId = createCharacterWithRpg(user, "莉莉丝", "星辉酒馆守密人", storyGoal, "夜幕降临，旅人请坐。", rpgSchema);
+        Long sessionId = createSession(user, charId);
 
         // Turn 1: Fragment <rpg_state> and </rpg_state> across arbitrary SSE chunk boundaries,
-        // push stats past min/max bounds, include duplicate tags/items and non-existent removals,
-        // and satisfy ONCE (stat & item) + DYNAMIC (san <= 30) triggers simultaneously.
+        // push stats past min/max bounds, and trigger ONCE (affection >= 60, hp <= 20) + DYNAMIC (san <= 30) rules.
         String turn1Sse = buildOpenAiSseBody(List.of(
                 "月光洒在木桌上，",
                 "她轻轻抿了一口红茶。",
@@ -57,11 +57,7 @@ class RpgStateEngineIntegrationTest extends AbstractIntegrationTest {
                 "_sta",
                 "te>\n{\"stats\":{\"affection\":\"+80\",\"hp\":-50,\"san\":-55,\"unknownStat\":99},",
                 "\"emotion\":\"害羞\",",
-                "\"addTags\":[\"心意微动\",\"心意微动\",\"初识旅人\"],",
-                "\"removeTags\":[\"初识旅人\",\"不存在标签\"],",
-                "\"addItems\":[\"古老钥匙\",\"火把\",\"古老钥匙\"],",
-                "\"removeItems\":[\"止血药水\",\"不存在道具\"],",
-                "\"reason\":\"真诚的守候与古老钥匙触发了命运转折\"}\n</rpg_",
+                "\"reason\":\"真诚的守候与险境共担触发了命运转折\"}\n</rpg_",
                 "state>"
         ));
         wm.stubFor(WireMock.post(WireMock.urlEqualTo("/v1/chat/completions"))
@@ -70,7 +66,7 @@ class RpgStateEngineIntegrationTest extends AbstractIntegrationTest {
                         .withHeader("Content-Type", "text/event-stream; charset=UTF-8")
                         .withBody(turn1Sse)));
 
-        List<SseEventRecord> turn1Events = performChatStream(user, sessionId, Map.of("content", "我带着古老钥匙来赴约了"));
+        List<SseEventRecord> turn1Events = performChatStream(user, sessionId, Map.of("content", "我带着星图线索来赴约了"));
 
         // 1. Prose tokens MUST NEVER leak any <rpg_state> tag text or JSON payload
         String turn1Prose = collectProse(turn1Events);
@@ -87,17 +83,23 @@ class RpgStateEngineIntegrationTest extends AbstractIntegrationTest {
         JsonNode snapshot = stateJson.path("snapshot");
         JsonNode delta = stateJson.path("delta");
 
-        // 3. Verify strict boundary clamping
+        // 3. Verify strict boundary clamping & absence of removed statusTags/items fields
         assertThat(snapshot.path("stats").path("affection").asInt()).isEqualTo(100);
         assertThat(snapshot.path("stats").path("hp").asInt()).isEqualTo(0);
         assertThat(snapshot.path("stats").path("san").asInt()).isEqualTo(25);
         assertThat(snapshot.path("stats").has("unknownStat")).isFalse();
         assertThat(snapshot.path("emotion").asText()).isEqualTo("shy");
+        assertThat(snapshot.has("statusTags")).isFalse();
+        assertThat(snapshot.has("items")).isFalse();
 
         assertThat(delta.path("applied").asBoolean()).isTrue();
         assertThat(delta.path("degraded").asBoolean()).isFalse();
-        assertThat(delta.path("reason").asText()).isEqualTo("真诚的守候与古老钥匙触发了命运转折");
+        assertThat(delta.path("reason").asText()).isEqualTo("真诚的守候与险境共担触发了命运转折");
         assertThat(delta.path("statChanges")).hasSize(3);
+        assertThat(delta.has("addedTags")).isFalse();
+        assertThat(delta.has("removedTags")).isFalse();
+        assertThat(delta.has("addedItems")).isFalse();
+        assertThat(delta.has("removedItems")).isFalse();
 
         JsonNode affChange = findStatChange(delta.path("statChanges"), "affection");
         assertThat(affChange.path("before").asInt()).isEqualTo(50);
@@ -107,53 +109,56 @@ class RpgStateEngineIntegrationTest extends AbstractIntegrationTest {
         assertThat(affChange.path("clamped").asBoolean()).isTrue();
 
         JsonNode hpChange = findStatChange(delta.path("statChanges"), "hp");
-        assertThat(hpChange.path("before").asInt()).isEqualTo(10);
+        assertThat(hpChange.path("before").asInt()).isEqualTo(30);
         assertThat(hpChange.path("requestedDelta").asInt()).isEqualTo(-50);
-        assertThat(hpChange.path("actualDelta").asInt()).isEqualTo(-10);
+        assertThat(hpChange.path("actualDelta").asInt()).isEqualTo(-30);
         assertThat(hpChange.path("after").asInt()).isEqualTo(0);
         assertThat(hpChange.path("clamped").asBoolean()).isTrue();
 
-        // 4. Verify status tags and inventory deduplication + exact diff
-        assertThat(jsonArrayToStrings(snapshot.path("statusTags"))).containsExactly("心意微动");
-        assertThat(jsonArrayToStrings(delta.path("addedTags"))).containsExactly("心意微动");
-        assertThat(jsonArrayToStrings(delta.path("removedTags"))).containsExactly("初识旅人");
-
-        assertThat(jsonArrayToStrings(snapshot.path("items"))).containsExactly("火把", "古老钥匙");
-        assertThat(jsonArrayToStrings(delta.path("addedItems"))).containsExactly("古老钥匙");
-        assertThat(jsonArrayToStrings(delta.path("removedItems"))).containsExactly("止血药水");
-
-        // 5. Verify all 3 milestones newly unlocked
+        // 4. Verify all 3 STAT_COMPARE milestones newly unlocked
         List<String> newlyUnlockedIds = extractField(stateJson.path("newlyUnlockedMilestones"), "ruleId");
-        assertThat(newlyUnlockedIds).containsExactlyInAnyOrder("rule_aff_60", "rule_item_key", "rule_san_low");
+        assertThat(newlyUnlockedIds).containsExactlyInAnyOrder("rule_aff_60", "rule_hp_low", "rule_san_low");
         assertThat(jsonArrayToStrings(snapshot.path("unlockedRuleIds")))
-                .containsExactlyInAnyOrder("rule_aff_60", "rule_item_key");
+                .containsExactlyInAnyOrder("rule_aff_60", "rule_hp_low");
         assertThat(jsonArrayToStrings(snapshot.path("activeRuleIds")))
-                .containsExactlyInAnyOrder("rule_aff_60", "rule_item_key", "rule_san_low");
+                .containsExactlyInAnyOrder("rule_aff_60", "rule_hp_low", "rule_san_low");
 
-        // 6. Verify Turn 1 Prompt already included initial RPG state & <rpg_state> protocol,
-        //    and NOT yet the locked hidden personas
+        // 5. Verify Turn 1 Prompt injected storyGoal + 8–15 turn soft pacing + slim RPG state & protocol (NO items/statusTags)
         String turn1System = extractLastWireMockSystemPrompt(wm);
-        assertThat(turn1System).contains("【当前 RPG 状态快照】").contains("<rpg_state>");
-        assertThat(turn1System).doesNotContain("HIDDEN_PERSONA_AFFECTION_60_SECRET");
-        assertThat(turn1System).doesNotContain("HIDDEN_PERSONA_ANCIENT_KEY_UNLOCKED");
-        assertThat(turn1System).doesNotContain("HIDDEN_PERSONA_SAN_LOW_WHISPER");
+        assertThat(turn1System)
+                .contains("【本局小目标】")
+                .contains(storyGoal)
+                .contains("8–15 轮")
+                .contains("【当前 RPG 状态快照】")
+                .contains("<rpg_state>");
+        assertThat(turn1System)
+                .doesNotContain("addTags")
+                .doesNotContain("addItems")
+                .doesNotContain("物品栏")
+                .doesNotContain("状态标签")
+                .doesNotContain("HIDDEN_PERSONA_AFFECTION_60_SECRET")
+                .doesNotContain("HIDDEN_PERSONA_HP_LOW_RESCUE")
+                .doesNotContain("HIDDEN_PERSONA_SAN_LOW_WHISPER");
 
-        // 7. Verify DB persistence via GET /api/chat/sessions/{id}
+        // 6. Verify DB persistence via GET /api/chat/sessions/{id}
         MvcResult detailRes = mockMvc.perform(get("/api/chat/sessions/{id}", sessionId)
                         .header("Authorization", user.bearerHeader()))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.character.storyGoal").value(storyGoal))
                 .andExpect(jsonPath("$.data.activeRpgState.stats.affection").value(100))
                 .andExpect(jsonPath("$.data.activeRpgState.stats.hp").value(0))
                 .andExpect(jsonPath("$.data.activeRpgState.stats.san").value(25))
                 .andExpect(jsonPath("$.data.activeRpgState.emotion").value("shy"))
+                .andExpect(jsonPath("$.data.activeRpgState.items").doesNotExist())
+                .andExpect(jsonPath("$.data.activeRpgState.statusTags").doesNotExist())
                 .andReturn();
         JsonNode detailNode = objectMapper.readTree(detailRes.getResponse().getContentAsString(StandardCharsets.UTF_8)).path("data");
         JsonNode persistedAssistant = detailNode.path("messages").get(2);
         assertThat(persistedAssistant.path("content").asText()).isEqualTo("月光洒在木桌上，她轻轻抿了一口红茶。");
-        assertThat(persistedAssistant.path("rpgStateDelta").path("reason").asText()).isEqualTo("真诚的守候与古老钥匙触发了命运转折");
+        assertThat(persistedAssistant.path("rpgStateDelta").path("reason").asText()).isEqualTo("真诚的守候与险境共担触发了命运转折");
 
         // Turn 2: Verify hidden personas are automatically injected into Prompt,
-        // then recover san above 30 (deactivating DYNAMIC rule) and lower affection below 60 (ONCE rule MUST remain active!)
+        // then recover san above 30 (deactivating DYNAMIC rule) and lower affection below 60 (ONCE rules remain active!)
         wm.resetAll();
         wm.stubFor(WireMock.post(WireMock.urlEqualTo("/v1/chat/completions"))
                 .willReturn(WireMock.aResponse()
@@ -168,7 +173,7 @@ class RpgStateEngineIntegrationTest extends AbstractIntegrationTest {
         String turn2System = extractLastWireMockSystemPrompt(wm);
         assertThat(turn2System)
                 .contains("HIDDEN_PERSONA_AFFECTION_60_SECRET")
-                .contains("HIDDEN_PERSONA_ANCIENT_KEY_UNLOCKED")
+                .contains("HIDDEN_PERSONA_HP_LOW_RESCUE")
                 .contains("HIDDEN_PERSONA_SAN_LOW_WHISPER");
 
         JsonNode turn2State = objectMapper.readTree(findSingleEvent(turn2Events, "state").data());
@@ -177,9 +182,9 @@ class RpgStateEngineIntegrationTest extends AbstractIntegrationTest {
         assertThat(turn2State.path("newlyUnlockedMilestones")).isEmpty();
         assertThat(jsonArrayToStrings(turn2State.path("delta").path("deactivatedRuleIds"))).containsExactly("rule_san_low");
         assertThat(jsonArrayToStrings(turn2State.path("snapshot").path("unlockedRuleIds")))
-                .containsExactlyInAnyOrder("rule_aff_60", "rule_item_key");
+                .containsExactlyInAnyOrder("rule_aff_60", "rule_hp_low");
         assertThat(jsonArrayToStrings(turn2State.path("snapshot").path("activeRuleIds")))
-                .containsExactlyInAnyOrder("rule_aff_60", "rule_item_key");
+                .containsExactlyInAnyOrder("rule_aff_60", "rule_hp_low");
 
         // Turn 3: Verify deactivated DYNAMIC rule is no longer injected, while ONCE rules remain injected
         wm.resetRequests();
@@ -187,7 +192,7 @@ class RpgStateEngineIntegrationTest extends AbstractIntegrationTest {
         String turn3System = extractLastWireMockSystemPrompt(wm);
         assertThat(turn3System)
                 .contains("HIDDEN_PERSONA_AFFECTION_60_SECRET")
-                .contains("HIDDEN_PERSONA_ANCIENT_KEY_UNLOCKED")
+                .contains("HIDDEN_PERSONA_HP_LOW_RESCUE")
                 .doesNotContain("HIDDEN_PERSONA_SAN_LOW_WHISPER");
     }
 
@@ -195,20 +200,20 @@ class RpgStateEngineIntegrationTest extends AbstractIntegrationTest {
     void gracefulDegradationWhenRpgTagMissingOrJsonMalformed() throws Exception {
         TestUserSession user = registerUser("rpg_degrade_user", "pass1234", "容错测试员");
         WireMockServer wm = startWireMock();
-        Long wmModelId = createWireMockModel(user, "Degrade WireMock", wm.baseUrl() + "/v1", "sk-deg-123456", "gpt-deg");
+        createWireMockModel(user, "Degrade WireMock", wm.baseUrl() + "/v1", "sk-deg-123456", "gpt-deg");
 
-        Map<String, Object> rpgSchema = buildRichRpgSchema(20, 100, 80);
-        Long charId = createCharacterWithRpg(user, "艾琳", "酒馆掌柜", "欢迎光临。", rpgSchema);
-        Long sessionId = createSession(user, charId, wmModelId);
+        Map<String, Object> rpgSchema = buildSlimRpgSchema(20, 100, 80);
+        Long charId = createCharacterWithRpg(user, "艾琳", "酒馆掌柜", "查明雨夜访客的身份", "欢迎光临。", rpgSchema);
+        Long sessionId = createSession(user, charId);
 
-        // Turn 1: Valid state update moves affection 20 -> 35 and adds "星纹怀表"
+        // Turn 1: Valid state update moves affection 20 -> 35
         wm.stubFor(WireMock.post(WireMock.urlEqualTo("/v1/chat/completions"))
                 .willReturn(WireMock.aResponse()
                         .withStatus(200)
                         .withHeader("Content-Type", "text/event-stream; charset=UTF-8")
                         .withBody(buildOpenAiSseBody(List.of(
-                                "她微笑着递过一枚星纹怀表。",
-                                "<rpg_state>{\"stats\":{\"affection\":15},\"addItems\":[\"星纹怀表\"],\"emotion\":\"happy\",\"reason\":\"赠礼\"}</rpg_state>"
+                                "她微笑着递过一杯温茶。",
+                                "<rpg_state>{\"stats\":{\"affection\":15},\"emotion\":\"happy\",\"reason\":\"倾听心事\"}</rpg_state>"
                         )))));
         performChatStream(user, sessionId, Map.of("content", "我来听你讲故事"));
 
@@ -228,7 +233,7 @@ class RpgStateEngineIntegrationTest extends AbstractIntegrationTest {
         assertThat(missingState.path("delta").path("degraded").asBoolean()).isTrue();
         assertThat(missingState.path("delta").path("degradeReason").asText()).isEqualTo("MISSING_TAG");
         assertThat(missingState.path("snapshot").path("stats").path("affection").asInt()).isEqualTo(35);
-        assertThat(jsonArrayToStrings(missingState.path("snapshot").path("items"))).contains("星纹怀表");
+        assertThat(missingState.path("snapshot").path("emotion").asText()).isEqualTo("happy");
 
         JsonNode missingDone = objectMapper.readTree(findSingleEvent(missingEvents, "done").data());
         assertThat(missingDone.path("status").asText()).isEqualTo("COMPLETED");
@@ -258,7 +263,6 @@ class RpgStateEngineIntegrationTest extends AbstractIntegrationTest {
         assertThat(malformedState.path("delta").path("degraded").asBoolean()).isTrue();
         assertThat(malformedState.path("delta").path("degradeReason").asText()).isEqualTo("MALFORMED_JSON");
         assertThat(malformedState.path("snapshot").path("stats").path("affection").asInt()).isEqualTo(35);
-        assertThat(jsonArrayToStrings(malformedState.path("snapshot").path("items"))).contains("星纹怀表");
 
         // Verify persisted session remains healthy with 7 nodes (root + 3 user + 3 assistant)
         mockMvc.perform(get("/api/chat/sessions/{id}", sessionId)
@@ -269,19 +273,19 @@ class RpgStateEngineIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void manualRpgStateAdjustmentClampsReevaluatesTriggersAndEnforcesOwnership() throws Exception {
+    void manualRpgStateAdjustmentOnlyModifiesStatsAndEmotionAndReevaluatesTriggers() throws Exception {
         TestUserSession alice = registerUser("rpg_manual_alice", "pass1234", "爱丽丝");
         TestUserSession bob = registerUser("rpg_manual_bob", "pass1234", "鲍勃");
         WireMockServer wm = startWireMock();
-        Long wmModelId = createWireMockModel(alice, "Manual WireMock", wm.baseUrl() + "/v1", "sk-manual-123456", "gpt-manual");
+        createWireMockModel(alice, "Manual WireMock", wm.baseUrl() + "/v1", "sk-manual-123456", "gpt-manual");
 
-        Map<String, Object> rpgSchema = buildRichRpgSchema(20, 100, 80);
-        Long rpgCharId = createCharacterWithRpg(alice, "塞拉", "炼金术师", "欢迎来到炼金工坊。", rpgSchema);
-        Long sessionId = createSession(alice, rpgCharId, wmModelId);
+        Map<String, Object> rpgSchema = buildSlimRpgSchema(20, 100, 80);
+        Long rpgCharId = createCharacterWithRpg(alice, "塞拉", "炼金术师", "在药剂失效前完成炼金配方", "欢迎来到炼金工坊。", rpgSchema);
+        Long sessionId = createSession(alice, rpgCharId);
 
         // Non-RPG character session should return 400 on manual RPG adjustment
-        Long plainCharId = createCharacterWithRpg(alice, "普通路人", "纯剧情角色", "你好。", null);
-        Long plainSessionId = createSession(alice, plainCharId, wmModelId);
+        Long plainCharId = createCharacterWithRpg(alice, "普通路人", "纯剧情角色", null, "你好。", null);
+        Long plainSessionId = createSession(alice, plainCharId);
 
         mockMvc.perform(patch("/api/chat/sessions/{id}/rpg-state", plainSessionId)
                         .header("Authorization", alice.bearerHeader())
@@ -296,31 +300,29 @@ class RpgStateEngineIntegrationTest extends AbstractIntegrationTest {
                         .content(objectMapper.writeValueAsString(Map.of("stats", Map.of("affection", 80)))))
                 .andExpect(status().isForbidden());
 
-        // Manual override with out-of-bounds values, duplicate tags/items, and trigger-satisfying state
+        // Manual override with out-of-bounds values & emotion change -> clamps and recalculates STAT_COMPARE milestones
         MvcResult patchRes = mockMvc.perform(patch("/api/chat/sessions/{id}/rpg-state", sessionId)
                         .header("Authorization", alice.bearerHeader())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
-                                "stats", Map.of("affection", 180, "san", -20),
+                                "stats", Map.of("affection", 180, "hp", 10, "san", -20),
                                 "emotion", "surprised",
-                                "statusTags", List.of("深度信赖", "深度信赖", "手动纠偏"),
-                                "items", List.of("火把", "古老钥匙", "古老钥匙"),
-                                "reason", "补录漏记的古老钥匙并修正好感与理智值"
+                                "reason", "手动微调好感、生命与理智值"
                         ))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.snapshot.stats.affection").value(100))
+                .andExpect(jsonPath("$.data.snapshot.stats.hp").value(10))
                 .andExpect(jsonPath("$.data.snapshot.stats.san").value(0))
                 .andExpect(jsonPath("$.data.snapshot.emotion").value("surprised"))
+                .andExpect(jsonPath("$.data.snapshot.statusTags").doesNotExist())
+                .andExpect(jsonPath("$.data.snapshot.items").doesNotExist())
                 .andExpect(jsonPath("$.data.delta.source").value("MANUAL"))
-                .andExpect(jsonPath("$.data.delta.reason").value("补录漏记的古老钥匙并修正好感与理智值"))
+                .andExpect(jsonPath("$.data.delta.reason").value("手动微调好感、生命与理智值"))
                 .andReturn();
 
         JsonNode patchData = objectMapper.readTree(patchRes.getResponse().getContentAsString(StandardCharsets.UTF_8)).path("data");
-        assertThat(jsonArrayToStrings(patchData.path("snapshot").path("statusTags"))).containsExactly("深度信赖", "手动纠偏");
-        assertThat(jsonArrayToStrings(patchData.path("snapshot").path("items"))).containsExactly("火把", "古老钥匙");
-
         List<String> unlocked = extractField(patchData.path("newlyUnlockedMilestones"), "ruleId");
-        assertThat(unlocked).containsExactlyInAnyOrder("rule_aff_60", "rule_item_key", "rule_san_low");
+        assertThat(unlocked).containsExactlyInAnyOrder("rule_aff_60", "rule_hp_low", "rule_san_low");
 
         JsonNode affChange = findStatChange(patchData.path("delta").path("statChanges"), "affection");
         assertThat(affChange.path("clamped").asBoolean()).isTrue();
@@ -331,21 +333,20 @@ class RpgStateEngineIntegrationTest extends AbstractIntegrationTest {
                 .willReturn(WireMock.aResponse()
                         .withStatus(200)
                         .withHeader("Content-Type", "text/event-stream; charset=UTF-8")
-                        .withBody(buildOpenAiSseBody(List.of("她惊讶地接过古老钥匙。")))));
+                        .withBody(buildOpenAiSseBody(List.of("她惊讶地望向你手中的配方。")))));
 
-        performChatStream(alice, sessionId, Map.of("content", "你看我找到了什么"));
+        performChatStream(alice, sessionId, Map.of("content", "你看我配好了最终试剂"));
         String nextSystemPrompt = extractLastWireMockSystemPrompt(wm);
         assertThat(nextSystemPrompt)
-                .contains("古老钥匙")
-                .contains("深度信赖")
+                .contains("在药剂失效前完成炼金配方")
                 .contains("HIDDEN_PERSONA_AFFECTION_60_SECRET")
-                .contains("HIDDEN_PERSONA_ANCIENT_KEY_UNLOCKED")
+                .contains("HIDDEN_PERSONA_HP_LOW_RESCUE")
                 .contains("HIDDEN_PERSONA_SAN_LOW_WHISPER");
     }
 
     // ---- Helpers ----
 
-    private Map<String, Object> buildRichRpgSchema(int initAffection, int initHp, int initSan) {
+    private Map<String, Object> buildSlimRpgSchema(int initAffection, int initHp, int initSan) {
         Map<String, Object> schema = new LinkedHashMap<>();
         schema.put("enabled", true);
         schema.put("mode", "CUSTOM");
@@ -354,8 +355,6 @@ class RpgStateEngineIntegrationTest extends AbstractIntegrationTest {
                 Map.of("key", "hp", "label", "生命值", "initialValue", initHp, "minValue", 0, "maxValue", 100),
                 Map.of("key", "san", "label", "理智值", "initialValue", initSan, "minValue", 0, "maxValue", 100)
         ));
-        schema.put("statusTags", List.of("初识旅人"));
-        schema.put("initialItems", List.of("火把", "止血药水"));
         schema.put("triggerRules", List.of(
                 Map.of(
                         "id", "rule_aff_60",
@@ -367,13 +366,13 @@ class RpgStateEngineIntegrationTest extends AbstractIntegrationTest {
                         "hiddenPersonaInjection", "HIDDEN_PERSONA_AFFECTION_60_SECRET 角色彻底卸下心防。"
                 ),
                 Map.of(
-                        "id", "rule_item_key",
-                        "name", "持有古老钥匙",
+                        "id", "rule_hp_low",
+                        "name", "生死相托",
                         "enabled", true,
                         "triggerMode", "ONCE",
-                        "condition", Map.of("type", "ITEM_HAS", "tagOrItem", "古老钥匙"),
-                        "milestoneTitle", "密室之门已开启",
-                        "hiddenPersonaInjection", "HIDDEN_PERSONA_ANCIENT_KEY_UNLOCKED 密室机关响应了古老钥匙。"
+                        "condition", Map.of("type", "STAT_COMPARE", "statKey", "hp", "operator", "<=", "targetValue", 20),
+                        "milestoneTitle", "危局共渡：生死相托",
+                        "hiddenPersonaInjection", "HIDDEN_PERSONA_HP_LOW_RESCUE 角色在绝境中毫不犹豫地守护你。"
                 ),
                 Map.of(
                         "id", "rule_san_low",
@@ -407,12 +406,16 @@ class RpgStateEngineIntegrationTest extends AbstractIntegrationTest {
             TestUserSession user,
             String name,
             String description,
+            String storyGoal,
             String firstMessage,
             Map<String, Object> rpgSchema
     ) throws Exception {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("name", name);
         body.put("description", description);
+        if (storyGoal != null) {
+            body.put("storyGoal", storyGoal);
+        }
         body.put("firstMessage", firstMessage);
         if (rpgSchema != null) {
             body.put("rpgSchema", rpgSchema);
@@ -426,12 +429,9 @@ class RpgStateEngineIntegrationTest extends AbstractIntegrationTest {
         return objectMapper.readTree(res.getResponse().getContentAsString(StandardCharsets.UTF_8)).path("data").path("id").asLong();
     }
 
-    private Long createSession(TestUserSession user, Long characterId, Long modelId) throws Exception {
+    private Long createSession(TestUserSession user, Long characterId) throws Exception {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("characterCardId", characterId);
-        if (modelId != null) {
-            body.put("modelConfigId", modelId);
-        }
         MvcResult res = mockMvc.perform(post("/api/chat/sessions")
                         .header("Authorization", user.bearerHeader())
                         .contentType(MediaType.APPLICATION_JSON)

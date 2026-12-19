@@ -24,12 +24,6 @@ public class WorkshopController {
         return ApiResponse.ok(workshopService.generateDraft(userId, request));
     }
 
-    @PostMapping("/polish")
-    public ApiResponse<WorkshopPolishResponse> polishField(@Valid @RequestBody WorkshopPolishRequest request) {
-        Long userId = CurrentUserContext.requireUserId();
-        return ApiResponse.ok(workshopService.polishField(userId, request));
-    }
-
     @PostMapping("/commit")
     @ResponseStatus(HttpStatus.CREATED)
     public ApiResponse<WorkshopCommitResponse> commitDraft(@Valid @RequestBody WorkshopCommitRequest request) {

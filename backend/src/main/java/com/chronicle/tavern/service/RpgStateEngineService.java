@@ -92,8 +92,6 @@ public class RpgStateEngineService {
             }
         }
         snapshot.setStats(stats);
-        snapshot.setStatusTags(normalizeUniqueList(schema.getStatusTags()));
-        snapshot.setItems(normalizeUniqueList(schema.getInitialItems()));
         snapshot.setUnlockedRuleIds(new ArrayList<>());
         snapshot.setActiveRuleIds(new ArrayList<>());
 
@@ -145,8 +143,6 @@ public class RpgStateEngineService {
                 }
             }
             normalized.setStats(normalizedStats);
-            normalized.setStatusTags(normalizeUniqueList(parsed.getStatusTags()));
-            normalized.setItems(normalizeUniqueList(parsed.getItems()));
 
             Set<String> prevUnlocked = new LinkedHashSet<>(normalizeUniqueList(parsed.getUnlockedRuleIds()));
             Set<String> prevActive = parsed.getActiveRuleIds() != null && !parsed.getActiveRuleIds().isEmpty()
@@ -225,38 +221,14 @@ public class RpgStateEngineService {
         next.setEmotion(nextEmotion);
         delta.setEmotion(nextEmotion);
 
-        // 3. Apply status tag updates (deduplicated)
-        ListUpdateResult tagUpdate = applyListChanges(
-                base.getStatusTags(),
-                rawDeltaMap,
-                List.of("addTags", "addStatusTags", "add_tags"),
-                List.of("removeTags", "removeStatusTags", "remove_tags"),
-                "statusTags"
-        );
-        next.setStatusTags(tagUpdate.resultList());
-        delta.setAddedTags(tagUpdate.added());
-        delta.setRemovedTags(tagUpdate.removed());
-
-        // 4. Apply inventory item updates (deduplicated)
-        ListUpdateResult itemUpdate = applyListChanges(
-                base.getItems(),
-                rawDeltaMap,
-                List.of("addItems", "addInventory", "add_items"),
-                List.of("removeItems", "removeInventory", "remove_items"),
-                "inventory"
-        );
-        next.setItems(itemUpdate.resultList());
-        delta.setAddedItems(itemUpdate.added());
-        delta.setRemovedItems(itemUpdate.removed());
-
-        // 5. Extract change reason
+        // 3. Extract change reason
         String reason = extractStringField(rawDeltaMap, "reason", "changeReason", "summary");
         if (reason != null && reason.length() > 200) {
             reason = reason.substring(0, 200);
         }
         delta.setReason(reason);
 
-        // 6. Re-evaluate trigger rules & milestones
+        // 4. Re-evaluate trigger rules & milestones (STAT_COMPARE only)
         Set<String> prevUnlocked = new LinkedHashSet<>(normalizeUniqueList(base.getUnlockedRuleIds()));
         Set<String> prevActive = new LinkedHashSet<>(normalizeUniqueList(base.getActiveRuleIds()));
         RuleEvaluationResult eval = evaluateTriggerRules(schema, next, prevUnlocked, prevActive);
@@ -356,28 +328,12 @@ public class RpgStateEngineService {
         next.setEmotion(nextEmotion);
         delta.setEmotion(nextEmotion);
 
-        // 3. Replace status tags if provided
-        if (request.getStatusTags() != null) {
-            List<String> normalizedTags = normalizeUniqueList(request.getStatusTags());
-            next.setStatusTags(normalizedTags);
-            delta.setAddedTags(diffAdded(base.getStatusTags(), normalizedTags));
-            delta.setRemovedTags(diffRemoved(base.getStatusTags(), normalizedTags));
-        }
-
-        // 4. Replace inventory items if provided
-        if (request.getItems() != null) {
-            List<String> normalizedItems = normalizeUniqueList(request.getItems());
-            next.setItems(normalizedItems);
-            delta.setAddedItems(diffAdded(base.getItems(), normalizedItems));
-            delta.setRemovedItems(diffRemoved(base.getItems(), normalizedItems));
-        }
-
         String reason = request.getReason() != null && !request.getReason().isBlank()
                 ? request.getReason().trim()
-                : "玩家手动纠偏";
+                : "玩家手动微调";
         delta.setReason(reason);
 
-        // 5. Re-evaluate trigger rules
+        // 3. Re-evaluate trigger rules
         Set<String> prevUnlocked = new LinkedHashSet<>(normalizeUniqueList(base.getUnlockedRuleIds()));
         Set<String> prevActive = new LinkedHashSet<>(normalizeUniqueList(base.getActiveRuleIds()));
         RuleEvaluationResult eval = evaluateTriggerRules(schema, next, prevUnlocked, prevActive);
@@ -515,40 +471,26 @@ public class RpgStateEngineService {
             return false;
         }
         String type = condition.getType().trim().toUpperCase(Locale.ROOT);
-        if ("STAT_COMPARE".equals(type)) {
-            if (condition.getStatKey() == null || condition.getOperator() == null || condition.getTargetValue() == null) {
-                return false;
-            }
-            Integer actual = snapshot.getStats().get(condition.getStatKey().trim());
-            if (actual == null) {
-                return false;
-            }
-            int target = condition.getTargetValue();
-            return switch (condition.getOperator().trim()) {
-                case ">=" -> actual >= target;
-                case ">" -> actual > target;
-                case "<=" -> actual <= target;
-                case "<" -> actual < target;
-                case "==" -> actual == target;
-                case "!=" -> actual != target;
-                default -> false;
-            };
+        if (!"STAT_COMPARE".equals(type)) {
+            return false;
         }
-        if ("STATUS_HAS".equals(type)) {
-            if (condition.getTagOrItem() == null || condition.getTagOrItem().isBlank()) {
-                return false;
-            }
-            String expected = condition.getTagOrItem().trim();
-            return snapshot.getStatusTags().stream().anyMatch(tag -> expected.equals(tag));
+        if (condition.getStatKey() == null || condition.getOperator() == null || condition.getTargetValue() == null) {
+            return false;
         }
-        if ("ITEM_HAS".equals(type)) {
-            if (condition.getTagOrItem() == null || condition.getTagOrItem().isBlank()) {
-                return false;
-            }
-            String expected = condition.getTagOrItem().trim();
-            return snapshot.getItems().stream().anyMatch(item -> expected.equals(item));
+        Integer actual = snapshot.getStats().get(condition.getStatKey().trim());
+        if (actual == null) {
+            return false;
         }
-        return false;
+        int target = condition.getTargetValue();
+        return switch (condition.getOperator().trim()) {
+            case ">=" -> actual >= target;
+            case ">" -> actual > target;
+            case "<=" -> actual <= target;
+            case "<" -> actual < target;
+            case "==" -> actual == target;
+            case "!=" -> actual != target;
+            default -> false;
+        };
     }
 
     private RpgUnlockedMilestone toMilestone(RpgTriggerRule rule) {
@@ -606,92 +548,6 @@ public class RpgStateEngineService {
         return null;
     }
 
-    private record ListUpdateResult(List<String> resultList, List<String> added, List<String> removed) {
-    }
-
-    private ListUpdateResult applyListChanges(
-            List<String> currentList,
-            Map<String, Object> rawDelta,
-            List<String> addFieldAliases,
-            List<String> removeFieldAliases,
-            String nestedObjectField
-    ) {
-        List<String> normalizedBefore = normalizeUniqueList(currentList);
-        List<String> toAdd = new ArrayList<>();
-        List<String> toRemove = new ArrayList<>();
-        boolean sawExplicitDelta = false;
-
-        for (String alias : addFieldAliases) {
-            if (rawDelta.containsKey(alias)) {
-                sawExplicitDelta = true;
-                toAdd.addAll(extractStringList(rawDelta.get(alias)));
-            }
-        }
-        for (String alias : removeFieldAliases) {
-            if (rawDelta.containsKey(alias)) {
-                sawExplicitDelta = true;
-                toRemove.addAll(extractStringList(rawDelta.get(alias)));
-            }
-        }
-
-        Object nested = rawDelta.get(nestedObjectField);
-        if (nested instanceof Map<?, ?> nestedMap) {
-            if (nestedMap.containsKey("add")) {
-                sawExplicitDelta = true;
-                toAdd.addAll(extractStringList(nestedMap.get("add")));
-            }
-            if (nestedMap.containsKey("remove")) {
-                sawExplicitDelta = true;
-                toRemove.addAll(extractStringList(nestedMap.get("remove")));
-            }
-        } else if (!sawExplicitDelta && nested instanceof List<?> fullReplaceList) {
-            List<String> replaced = normalizeUniqueList(extractStringList(fullReplaceList));
-            return new ListUpdateResult(
-                    replaced,
-                    diffAdded(normalizedBefore, replaced),
-                    diffRemoved(normalizedBefore, replaced)
-            );
-        }
-
-        LinkedHashSet<String> set = new LinkedHashSet<>(normalizedBefore);
-        for (String add : normalizeUniqueList(toAdd)) {
-            set.add(add);
-        }
-        for (String rem : normalizeUniqueList(toRemove)) {
-            set.remove(rem);
-        }
-
-        List<String> resultList = new ArrayList<>(set);
-        return new ListUpdateResult(
-                resultList,
-                diffAdded(normalizedBefore, resultList),
-                diffRemoved(normalizedBefore, resultList)
-        );
-    }
-
-    private List<String> extractStringList(Object obj) {
-        if (obj == null) {
-            return Collections.emptyList();
-        }
-        if (obj instanceof String str) {
-            String trimmed = str.trim();
-            return trimmed.isEmpty() ? Collections.emptyList() : List.of(trimmed);
-        }
-        if (obj instanceof Collection<?> col) {
-            List<String> list = new ArrayList<>();
-            for (Object item : col) {
-                if (item != null) {
-                    String trimmed = item.toString().trim();
-                    if (!trimmed.isEmpty()) {
-                        list.add(trimmed);
-                    }
-                }
-            }
-            return list;
-        }
-        return Collections.emptyList();
-    }
-
     private String extractStringField(Map<String, Object> raw, String... aliases) {
         for (String alias : aliases) {
             Object val = raw.get(alias);
@@ -735,28 +591,6 @@ public class RpgStateEngineService {
             }
         }
         return new ArrayList<>(deduped);
-    }
-
-    private List<String> diffAdded(List<String> before, List<String> after) {
-        Set<String> beforeSet = new HashSet<>(normalizeUniqueList(before));
-        List<String> added = new ArrayList<>();
-        for (String item : normalizeUniqueList(after)) {
-            if (!beforeSet.contains(item)) {
-                added.add(item);
-            }
-        }
-        return added;
-    }
-
-    private List<String> diffRemoved(List<String> before, List<String> after) {
-        Set<String> afterSet = new HashSet<>(normalizeUniqueList(after));
-        List<String> removed = new ArrayList<>();
-        for (String item : normalizeUniqueList(before)) {
-            if (!afterSet.contains(item)) {
-                removed.add(item);
-            }
-        }
-        return removed;
     }
 
     private static int clamp(int value, int min, int max) {

@@ -58,10 +58,10 @@ class ParallelUniverseTreeIntegrationTest extends AbstractIntegrationTest {
         assertThat(createdSession.path("activeRpgState").path("stats").path("affection").asInt()).isEqualTo(20);
         assertThat(createdSession.path("activeRpgState").path("stats").path("hp").asInt()).isEqualTo(100);
 
-        // Turn 1 (Mainline): affection +50 -> 70 (unlocks rule_aff_60), +古老钥匙 (unlocks rule_item_key)
+        // Turn 1 (Mainline): affection +50 -> 70 (unlocks rule_aff_60), hp -65 -> 35 (unlocks rule_hp_40)
         stubOpenAiStream(wm, List.of(
                 "她微笑着接过信物，眼神柔软了许多。",
-                "<rpg_state>{\"stats\":{\"affection\":50},\"emotion\":\"shy\",\"addTags\":[\"心意相通\"],\"addItems\":[\"古老钥匙\"],\"reason\":\"温柔守候触发双重里程碑\"}</rpg_state>"
+                "<rpg_state>{\"stats\":{\"affection\":50,\"hp\":-65},\"emotion\":\"shy\",\"reason\":\"温柔守候与共渡险境触发双重里程碑\"}</rpg_state>"
         ));
         List<SseEventRecord> turn1Events = performSsePost(
                 user,
@@ -72,15 +72,15 @@ class ParallelUniverseTreeIntegrationTest extends AbstractIntegrationTest {
         Long user1Id = turn1Done.path("userNode").path("id").asLong();
         Long ai1Id = turn1Done.path("assistantNode").path("id").asLong();
         assertThat(turn1Done.path("activeRpgState").path("stats").path("affection").asInt()).isEqualTo(70);
-        assertThat(jsonArrayToStrings(turn1Done.path("activeRpgState").path("items"))).containsExactly("火把", "古老钥匙");
+        assertThat(turn1Done.path("activeRpgState").path("stats").path("hp").asInt()).isEqualTo(35);
         assertThat(jsonArrayToStrings(turn1Done.path("activeRpgState").path("unlockedRuleIds")))
-                .containsExactlyInAnyOrder("rule_aff_60", "rule_item_key");
+                .containsExactlyInAnyOrder("rule_aff_60", "rule_hp_40");
 
         // 1. Non-destructive Regenerate on ai1: creates sibling ai1_regen under user1 WITHOUT overwriting ai1!
         wm.resetAll();
         stubOpenAiStream(wm, List.of(
                 "她微微蹙眉，退后半步保持警惕。",
-                "<rpg_state>{\"stats\":{\"affection\":-10},\"emotion\":\"angry\",\"addTags\":[\"戒心重重\"],\"reason\":\"平行重生成走向了冷淡分支\"}</rpg_state>"
+                "<rpg_state>{\"stats\":{\"affection\":-10},\"emotion\":\"angry\",\"reason\":\"平行重生成走向了冷淡分支\"}</rpg_state>"
         ));
         List<SseEventRecord> regenEvents = performSsePost(
                 user,
@@ -94,20 +94,20 @@ class ParallelUniverseTreeIntegrationTest extends AbstractIntegrationTest {
         assertThat(regenDone.path("assistantNode").path("branchLabel").asText()).isEqualTo("冷淡重生成");
         assertThat(regenDone.path("assistantNode").path("siblingCount").asInt()).isEqualTo(2);
         assertThat(regenDone.path("assistantNode").path("siblingIndex").asInt()).isEqualTo(2);
-        // Inherited user1's pre-reply snapshot (affection=20, items=["火把"]) -> affection=10, no milestones!
+        // Inherited user1's pre-reply snapshot (affection=20, hp=100) -> affection=10, hp=100, no milestones!
         assertThat(regenDone.path("activeRpgState").path("stats").path("affection").asInt()).isEqualTo(10);
+        assertThat(regenDone.path("activeRpgState").path("stats").path("hp").asInt()).isEqualTo(100);
         assertThat(regenDone.path("activeRpgState").path("emotion").asText()).isEqualTo("angry");
-        assertThat(jsonArrayToStrings(regenDone.path("activeRpgState").path("items"))).containsExactly("火把");
         assertThat(jsonArrayToStrings(regenDone.path("activeRpgState").path("unlockedRuleIds"))).isEmpty();
 
         // Checkout back to original ai1 -> exact RPG snapshot & milestones restored!
         JsonNode backToAi1 = checkoutNode(user, sessionId, ai1Id, false);
         assertThat(backToAi1.path("session").path("currentNodeId").asLong()).isEqualTo(ai1Id);
         assertThat(backToAi1.path("activeRpgState").path("stats").path("affection").asInt()).isEqualTo(70);
+        assertThat(backToAi1.path("activeRpgState").path("stats").path("hp").asInt()).isEqualTo(35);
         assertThat(backToAi1.path("activeRpgState").path("emotion").asText()).isEqualTo("shy");
-        assertThat(jsonArrayToStrings(backToAi1.path("activeRpgState").path("items"))).containsExactly("火把", "古老钥匙");
         assertThat(jsonArrayToStrings(backToAi1.path("activeRpgState").path("unlockedRuleIds")))
-                .containsExactlyInAnyOrder("rule_aff_60", "rule_item_key");
+                .containsExactlyInAnyOrder("rule_aff_60", "rule_hp_40");
         // Verify sibling info on ai1 bubble
         JsonNode ai1Msg = backToAi1.path("messages").get(2);
         assertThat(ai1Msg.path("siblingIndex").asInt()).isEqualTo(1);
@@ -118,7 +118,7 @@ class ParallelUniverseTreeIntegrationTest extends AbstractIntegrationTest {
         wm.resetAll();
         stubOpenAiStream(wm, List.of(
                 "你拔出短刃的瞬间，酒馆空气骤然冻结。",
-                "<rpg_state>{\"stats\":{\"affection\":-15,\"hp\":-30},\"emotion\":\"angry\",\"addTags\":[\"敌对\"],\"reason\":\"黑化线直接爆发冲突\"}</rpg_state>"
+                "<rpg_state>{\"stats\":{\"affection\":-15,\"hp\":-30},\"emotion\":\"angry\",\"reason\":\"黑化线直接爆发冲突\"}</rpg_state>"
         ));
         List<SseEventRecord> forkEvents = performSsePost(
                 user,
@@ -133,12 +133,11 @@ class ParallelUniverseTreeIntegrationTest extends AbstractIntegrationTest {
         // Inherited rootNode snapshot (affection=20, hp=100), NOT ai1's affection=70!
         assertThat(forkDone.path("activeRpgState").path("stats").path("affection").asInt()).isEqualTo(5);
         assertThat(forkDone.path("activeRpgState").path("stats").path("hp").asInt()).isEqualTo(70);
-        assertThat(jsonArrayToStrings(forkDone.path("activeRpgState").path("items"))).containsExactly("火把");
         assertThat(jsonArrayToStrings(forkDone.path("activeRpgState").path("unlockedRuleIds"))).isEmpty();
 
         // Confirm prompt sent to WireMock did NOT leak mainline dialogue or hidden personas
         String darkSystemPrompt = extractLastWireMockSystemPrompt(wm);
-        assertThat(darkSystemPrompt).doesNotContain("HIDDEN_AFFECTION_SECRET").doesNotContain("HIDDEN_KEY_SECRET");
+        assertThat(darkSystemPrompt).doesNotContain("HIDDEN_AFFECTION_SECRET").doesNotContain("HIDDEN_HP_SECRET");
         String darkRequestRaw = extractLastWireMockBody(wm);
         assertThat(darkRequestRaw).doesNotContain("我带着星图残页来找你了");
 
@@ -530,8 +529,6 @@ class ParallelUniverseTreeIntegrationTest extends AbstractIntegrationTest {
                 Map.of("key", "affection", "label", "好感度", "initialValue", initAffection, "minValue", 0, "maxValue", 100),
                 Map.of("key", "hp", "label", "生命值", "initialValue", initHp, "minValue", 0, "maxValue", 100)
         ));
-        schema.put("statusTags", List.of("初识旅人"));
-        schema.put("initialItems", List.of("火把"));
         schema.put("triggerRules", List.of(
                 Map.of(
                         "id", "rule_aff_60",
@@ -543,13 +540,13 @@ class ParallelUniverseTreeIntegrationTest extends AbstractIntegrationTest {
                         "hiddenPersonaInjection", "HIDDEN_AFFECTION_SECRET"
                 ),
                 Map.of(
-                        "id", "rule_item_key",
-                        "name", "持有古老钥匙",
+                        "id", "rule_hp_40",
+                        "name", "险境共渡",
                         "enabled", true,
                         "triggerMode", "ONCE",
-                        "condition", Map.of("type", "ITEM_HAS", "tagOrItem", "古老钥匙"),
+                        "condition", Map.of("type", "STAT_COMPARE", "statKey", "hp", "operator", "<=", "targetValue", 40),
                         "milestoneTitle", "密室启封：真相入口",
-                        "hiddenPersonaInjection", "HIDDEN_KEY_SECRET"
+                        "hiddenPersonaInjection", "HIDDEN_HP_SECRET"
                 )
         ));
         return schema;

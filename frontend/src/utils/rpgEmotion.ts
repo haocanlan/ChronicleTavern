@@ -6,7 +6,7 @@ export interface EmotionVisualMeta {
   color: string
   bgSoft: string
   borderColor: string
-  auraShadow: string
+  ambientGlow: string
   backdropGradient: string
 }
 
@@ -14,56 +14,56 @@ export const STANDARD_EMOTION_LIST: EmotionVisualMeta[] = [
   {
     key: 'neutral',
     label: '平静',
-    color: '#f2be66',
-    bgSoft: 'rgba(217, 155, 56, 0.16)',
-    borderColor: 'rgba(217, 155, 56, 0.42)',
-    auraShadow: '0 0 0 1px rgba(217, 155, 56, 0.28), 0 8px 24px rgba(217, 155, 56, 0.16)',
-    backdropGradient: 'radial-gradient(circle at 50% 35%, rgba(217, 155, 56, 0.24), rgba(16, 13, 20, 0.92))'
+    color: '#e5b869',
+    bgSoft: 'rgba(229, 184, 105, 0.14)',
+    borderColor: 'rgba(229, 184, 105, 0.34)',
+    ambientGlow: 'radial-gradient(ellipse at 50% 0%, rgba(229, 184, 105, 0.22) 0%, transparent 72%)',
+    backdropGradient: 'radial-gradient(circle at 50% 25%, rgba(229, 184, 105, 0.18), rgba(14, 14, 16, 0.94))'
   },
   {
     key: 'happy',
     label: '开心',
-    color: '#fbbf24',
-    bgSoft: 'rgba(251, 191, 36, 0.2)',
-    borderColor: 'rgba(251, 191, 36, 0.6)',
-    auraShadow: '0 0 0 1px rgba(251, 191, 36, 0.48), 0 0 28px rgba(251, 191, 36, 0.28)',
-    backdropGradient: 'radial-gradient(circle at 50% 30%, rgba(251, 191, 36, 0.34), rgba(20, 15, 22, 0.92))'
+    color: '#f5c451',
+    bgSoft: 'rgba(245, 196, 81, 0.16)',
+    borderColor: 'rgba(245, 196, 81, 0.44)',
+    ambientGlow: 'radial-gradient(ellipse at 50% 0%, rgba(245, 196, 81, 0.28) 0%, transparent 72%)',
+    backdropGradient: 'radial-gradient(circle at 50% 25%, rgba(245, 196, 81, 0.24), rgba(16, 15, 18, 0.94))'
   },
   {
     key: 'shy',
     label: '害羞',
     color: '#f472b6',
-    bgSoft: 'rgba(244, 114, 182, 0.2)',
-    borderColor: 'rgba(244, 114, 182, 0.62)',
-    auraShadow: '0 0 0 1px rgba(244, 114, 182, 0.48), 0 0 28px rgba(244, 114, 182, 0.28)',
-    backdropGradient: 'radial-gradient(circle at 50% 30%, rgba(244, 114, 182, 0.34), rgba(22, 13, 24, 0.92))'
+    bgSoft: 'rgba(244, 114, 182, 0.16)',
+    borderColor: 'rgba(244, 114, 182, 0.44)',
+    ambientGlow: 'radial-gradient(ellipse at 50% 0%, rgba(244, 114, 182, 0.28) 0%, transparent 72%)',
+    backdropGradient: 'radial-gradient(circle at 50% 25%, rgba(244, 114, 182, 0.24), rgba(18, 14, 18, 0.94))'
   },
   {
     key: 'angry',
     label: '愤怒',
-    color: '#f87171',
-    bgSoft: 'rgba(239, 68, 68, 0.2)',
-    borderColor: 'rgba(239, 68, 68, 0.65)',
-    auraShadow: '0 0 0 1px rgba(239, 68, 68, 0.52), 0 0 28px rgba(239, 68, 68, 0.3)',
-    backdropGradient: 'radial-gradient(circle at 50% 30%, rgba(239, 68, 68, 0.34), rgba(22, 12, 16, 0.94))'
+    color: '#ff453a',
+    bgSoft: 'rgba(255, 69, 58, 0.16)',
+    borderColor: 'rgba(255, 69, 58, 0.44)',
+    ambientGlow: 'radial-gradient(ellipse at 50% 0%, rgba(255, 69, 58, 0.28) 0%, transparent 72%)',
+    backdropGradient: 'radial-gradient(circle at 50% 25%, rgba(255, 69, 58, 0.24), rgba(18, 13, 14, 0.94))'
   },
   {
     key: 'sad',
     label: '悲伤',
-    color: '#60a5fa',
-    bgSoft: 'rgba(96, 165, 250, 0.2)',
-    borderColor: 'rgba(96, 165, 250, 0.6)',
-    auraShadow: '0 0 0 1px rgba(96, 165, 250, 0.45), 0 0 28px rgba(96, 165, 250, 0.26)',
-    backdropGradient: 'radial-gradient(circle at 50% 30%, rgba(96, 165, 250, 0.3), rgba(13, 16, 26, 0.94))'
+    color: '#64a8ff',
+    bgSoft: 'rgba(100, 168, 255, 0.16)',
+    borderColor: 'rgba(100, 168, 255, 0.44)',
+    ambientGlow: 'radial-gradient(ellipse at 50% 0%, rgba(100, 168, 255, 0.26) 0%, transparent 72%)',
+    backdropGradient: 'radial-gradient(circle at 50% 25%, rgba(100, 168, 255, 0.22), rgba(13, 15, 20, 0.94))'
   },
   {
     key: 'surprised',
     label: '惊讶',
-    color: '#c084fc',
-    bgSoft: 'rgba(192, 132, 252, 0.2)',
-    borderColor: 'rgba(192, 132, 252, 0.62)',
-    auraShadow: '0 0 0 1px rgba(192, 132, 252, 0.48), 0 0 28px rgba(192, 132, 252, 0.28)',
-    backdropGradient: 'radial-gradient(circle at 50% 30%, rgba(192, 132, 252, 0.32), rgba(18, 13, 28, 0.94))'
+    color: '#bf7af0',
+    bgSoft: 'rgba(191, 122, 240, 0.16)',
+    borderColor: 'rgba(191, 122, 240, 0.44)',
+    ambientGlow: 'radial-gradient(ellipse at 50% 0%, rgba(191, 122, 240, 0.26) 0%, transparent 72%)',
+    backdropGradient: 'radial-gradient(circle at 50% 25%, rgba(191, 122, 240, 0.22), rgba(16, 14, 20, 0.94))'
   }
 ]
 
@@ -80,31 +80,17 @@ export function getEmotionMeta(rawEmotion: string | null | undefined): EmotionVi
   return {
     key: key || 'neutral',
     label: key || '平静',
-    color: '#34d399',
-    bgSoft: 'rgba(52, 211, 153, 0.18)',
-    borderColor: 'rgba(52, 211, 153, 0.55)',
-    auraShadow: '0 0 0 1px rgba(52, 211, 153, 0.42), 0 0 24px rgba(52, 211, 153, 0.24)',
-    backdropGradient: 'radial-gradient(circle at 50% 30%, rgba(52, 211, 153, 0.28), rgba(13, 20, 22, 0.92))'
+    color: '#30d158',
+    bgSoft: 'rgba(48, 209, 88, 0.14)',
+    borderColor: 'rgba(48, 209, 88, 0.4)',
+    ambientGlow: 'radial-gradient(ellipse at 50% 0%, rgba(48, 209, 88, 0.22) 0%, transparent 72%)',
+    backdropGradient: 'radial-gradient(circle at 50% 25%, rgba(48, 209, 88, 0.18), rgba(13, 17, 16, 0.94))'
   }
 }
 
-export function resolveEmotionPortrait(
+export function resolveCharacterPortraitUrl(
   character: CharacterCardResponse | null | undefined,
-  fallbackAvatarUrl: string | null | undefined,
-  rawEmotion: string | null | undefined
-): { url: string | null; isEmotionSprite: boolean; matchedKey: string | null } {
-  const emotionKey = (rawEmotion || 'neutral').trim().toLowerCase()
-  const sprites = character?.emotionSprites || {}
-
-  for (const [k, url] of Object.entries(sprites)) {
-    if (k.trim().toLowerCase() === emotionKey && url && url.trim()) {
-      return { url: url.trim(), isEmotionSprite: true, matchedKey: k.trim().toLowerCase() }
-    }
-  }
-
-  return {
-    url: character?.avatarUrl || fallbackAvatarUrl || null,
-    isEmotionSprite: false,
-    matchedKey: null
-  }
+  fallbackAvatarUrl: string | null | undefined
+): string | null {
+  return character?.avatarUrl || fallbackAvatarUrl || null
 }

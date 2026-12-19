@@ -5,11 +5,10 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class RpgTriggerCondition {
 
-    private String type;        // "STAT_COMPARE" | "STATUS_HAS" | "ITEM_HAS"
+    private String type;        // "STAT_COMPARE"
     private String statKey;
     private String operator;    // ">=" | ">" | "<=" | "<" | "==" | "!="
     private Integer targetValue;
-    private String tagOrItem;
 
     public RpgTriggerCondition() {
     }
@@ -20,20 +19,6 @@ public class RpgTriggerCondition {
         c.setStatKey(statKey);
         c.setOperator(operator);
         c.setTargetValue(targetValue);
-        return c;
-    }
-
-    public static RpgTriggerCondition statusHas(String tag) {
-        RpgTriggerCondition c = new RpgTriggerCondition();
-        c.setType("STATUS_HAS");
-        c.setTagOrItem(tag);
-        return c;
-    }
-
-    public static RpgTriggerCondition itemHas(String item) {
-        RpgTriggerCondition c = new RpgTriggerCondition();
-        c.setType("ITEM_HAS");
-        c.setTagOrItem(item);
         return c;
     }
 
@@ -67,13 +52,5 @@ public class RpgTriggerCondition {
 
     public void setTargetValue(Integer targetValue) {
         this.targetValue = targetValue;
-    }
-
-    public String getTagOrItem() {
-        return tagOrItem;
-    }
-
-    public void setTagOrItem(String tagOrItem) {
-        this.tagOrItem = tagOrItem;
     }
 }

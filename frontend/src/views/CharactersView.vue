@@ -2,48 +2,48 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import {
-  ChatDotRound,
-  Delete,
-  Download,
-  Edit,
-  Picture,
-  Plus,
-  Reading,
-  Search,
-  UploadFilled,
-  UserFilled
-} from '@element-plus/icons-vue'
+import { Delete, Edit, MagicStick, MoreFilled, Plus, Search } from '@element-plus/icons-vue'
 import CharacterEditorDialog from '@/components/characters/CharacterEditorDialog.vue'
-import {
-  deleteCharacterApi,
-  exportCharacterJsonApi,
-  exportCharacterPngApi,
-  importCharacterFileApi,
-  listCharactersApi
-} from '@/api/character'
+import { deleteCharacterApi, listCharactersApi } from '@/api/character'
+import { generateWorkshopDraftApi } from '@/api/workshop'
 import { resolveMediaUrl } from '@/api/http'
 import { useModelSetupStore } from '@/stores/modelSetup'
 import type { CharacterCardResponse } from '@/types/character'
+import type { WorkshopDraftResponse, WorkshopRpgTemplateKey } from '@/types/workshop'
 
 const router = useRouter()
 const modelSetupStore = useModelSetupStore()
+
 const cards = ref<CharacterCardResponse[]>([])
 const loading = ref(false)
+const initialLoadDone = ref(false)
 const keyword = ref('')
 const selectedTag = ref('')
 const knownTags = ref<string[]>([])
 
+// Unified Create / Edit Dialog
 const editorVisible = ref(false)
 const editingCard = ref<CharacterCardResponse | null>(null)
+const editorInitialMode = ref<'idea' | 'manual' | 'draft'>('idea')
+const editorInitialDraft = ref<WorkshopDraftResponse | null>(null)
 
-const importInputRef = ref<HTMLInputElement | null>(null)
-const importing = ref(false)
-const exportingKey = ref<string | null>(null)
+// Empty-State Hero Stage Quick Creation
+const heroIdea = ref('')
+const heroTemplateKey = ref<WorkshopRpgTemplateKey>('romance_sim')
+const heroGenerating = ref(false)
+
+const heroModeOptions: { key: WorkshopRpgTemplateKey; label: string }[] = [
+  { key: 'romance_sim', label: '恋爱' },
+  { key: 'trpg_adventure', label: '冒险' },
+  { key: 'none', label: '纯剧情' }
+]
 
 let searchTimer: ReturnType<typeof setTimeout> | null = null
 
 const hasActiveFilter = computed(() => Boolean(keyword.value.trim() || selectedTag.value.trim()))
+const showEmptyHero = computed(
+  () => initialLoadDone.value && !loading.value && cards.value.length === 0 && !hasActiveFilter.value
+)
 
 function collectTags(list: CharacterCardResponse[]): string[] {
   const tagSet = new Set<string>()
@@ -74,19 +74,18 @@ async function fetchCharacters(refreshTags = false) {
       knownTags.value = Array.from(merged)
     }
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '加载角色库失败')
+    ElMessage.error(err instanceof Error ? err.message : '加载剧本库失败')
   } finally {
     loading.value = false
+    initialLoadDone.value = true
   }
 }
 
 function handleKeywordInput() {
-  if (searchTimer) {
-    clearTimeout(searchTimer)
-  }
+  if (searchTimer) clearTimeout(searchTimer)
   searchTimer = setTimeout(() => {
     fetchCharacters(false)
-  }, 250)
+  }, 240)
 }
 
 function selectTagFilter(tag: string) {
@@ -100,88 +99,64 @@ function clearFilters() {
   fetchCharacters(true)
 }
 
-function openCreateDialog() {
+function openCreateDialog(mode: 'idea' | 'manual' = 'idea') {
   editingCard.value = null
+  editorInitialDraft.value = null
+  editorInitialMode.value = mode
   editorVisible.value = true
 }
 
 function openEditDialog(card: CharacterCardResponse) {
   editingCard.value = card
+  editorInitialDraft.value = null
+  editorInitialMode.value = 'manual'
   editorVisible.value = true
+}
+
+async function handleHeroGenerate() {
+  const idea = heroIdea.value.trim()
+  if (!idea) {
+    ElMessage.warning('先写一句你想体验的故事想法吧')
+    return
+  }
+
+  heroGenerating.value = true
+  try {
+    const { executed, result } = await modelSetupStore.runWithModelGuard(
+      () =>
+        generateWorkshopDraftApi({
+          idea,
+          rpgTemplateKey: heroTemplateKey.value
+        }),
+      {
+        heading: '先配置一个可用模型',
+        subtitle: '粘贴 API Key 并通过校验后，将自动为你生成第一个短剧本。'
+      }
+    )
+
+    if (!executed || !result) return
+
+    editingCard.value = null
+    editorInitialDraft.value = result
+    editorInitialMode.value = 'draft'
+    editorVisible.value = true
+    heroIdea.value = ''
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : 'AI 生成短剧本失败')
+  } finally {
+    heroGenerating.value = false
+  }
 }
 
 async function handleEditorSaved() {
   await fetchCharacters(true)
 }
 
-function triggerImportFile() {
-  if (importing.value) return
-  importInputRef.value?.click()
-}
-
-async function handleImportFileChange(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (!file) return
-
-  const lower = file.name.toLowerCase()
-  if (!lower.endsWith('.png') && !lower.endsWith('.json')) {
-    ElMessage.warning('请选择 SillyTavern V2 格式的 .png 或 .json 文件')
-    return
-  }
-  if (file.size > 5 * 1024 * 1024) {
-    ElMessage.warning('导入文件大小不能超过 5MB')
-    return
-  }
-
-  importing.value = true
-  try {
-    const imported = await importCharacterFileApi(file)
-    ElMessage.success(`成功导入角色卡「${imported.name}」`)
-    keyword.value = ''
-    selectedTag.value = ''
-    await fetchCharacters(true)
-  } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '导入角色卡失败')
-  } finally {
-    importing.value = false
-  }
-}
-
-async function handleExportPng(card: CharacterCardResponse) {
-  const key = `png-${card.id}`
-  if (exportingKey.value) return
-  exportingKey.value = key
-  try {
-    await exportCharacterPngApi(card.id, card.name)
-    ElMessage.success(`已导出「${card.name}」V2 PNG 隐写角色卡`)
-  } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '导出 PNG 失败')
-  } finally {
-    exportingKey.value = null
-  }
-}
-
-async function handleExportJson(card: CharacterCardResponse) {
-  const key = `json-${card.id}`
-  if (exportingKey.value) return
-  exportingKey.value = key
-  try {
-    await exportCharacterJsonApi(card.id, card.name)
-    ElMessage.success(`已导出「${card.name}」V2 JSON 角色卡`)
-  } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '导出 JSON 失败')
-  } finally {
-    exportingKey.value = null
-  }
-}
-
 async function handleDelete(card: CharacterCardResponse) {
   try {
     await ElMessageBox.confirm(
-      `确定删除角色卡「${card.name}」吗？删除后无法恢复。`,
-      '删除角色卡确认',
+      `确定删除短剧本「${card.name}」吗？删除后无法恢复。`,
+      '删除短剧本',
       {
         confirmButtonText: '确认删除',
         cancelButtonText: '取消',
@@ -189,11 +164,11 @@ async function handleDelete(card: CharacterCardResponse) {
       }
     )
     await deleteCharacterApi(card.id)
-    ElMessage.success(`已删除角色卡「${card.name}」`)
+    ElMessage.success(`已删除「${card.name}」`)
     await fetchCharacters(true)
   } catch (err) {
     if (err !== 'cancel' && err !== 'close') {
-      ElMessage.error(err instanceof Error ? err.message : '删除角色卡失败')
+      ElMessage.error(err instanceof Error ? err.message : '删除失败')
     }
   }
 }
@@ -203,7 +178,7 @@ async function startChatWithCard(card: CharacterCardResponse) {
   if (!ready) {
     const configured = await modelSetupStore.openOnboardingModal({
       heading: '先配置一个可用模型',
-      subtitle: `配置并校验通过后，将立即为你开启与「${card.name}」的对话。`
+      subtitle: `配置并校验通过后，将立即为你开启「${card.name}」的短剧本演出。`
     })
     if (!configured) return
   }
@@ -215,23 +190,17 @@ async function startChatWithCard(card: CharacterCardResponse) {
   }
 }
 
-function getRpgModeBadge(card: CharacterCardResponse): { label: string; active: boolean } {
+function getModeLabel(card: CharacterCardResponse): string {
   const schema = card.rpgSchema
-  if (!schema || !schema.enabled) {
-    return { label: '纯扮演', active: false }
-  }
+  if (!schema || !schema.enabled) return '纯剧情'
   switch (schema.mode) {
     case 'ROMANCE':
-      return { label: '恋爱养成', active: true }
+      return '恋爱'
     case 'TRPG':
-      return { label: '跑团冒险', active: true }
+      return '冒险'
     default:
-      return { label: '自定义 RPG', active: true }
+      return '互动 RPG'
   }
-}
-
-function getSpriteCount(card: CharacterCardResponse): number {
-  return Object.values(card.emotionSprites || {}).filter((url) => Boolean(url && url.trim())).length
 }
 
 onMounted(() => {
@@ -239,322 +208,433 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
-  if (searchTimer) {
-    clearTimeout(searchTimer)
-  }
+  if (searchTimer) clearTimeout(searchTimer)
 })
 </script>
 
 <template>
-  <div class="space-y-6">
-    <!-- Library Header & Actions -->
-    <section class="tavern-glass rounded-2xl p-5 space-y-4">
-      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div>
-          <h2 class="text-lg font-bold m-0" style="color: var(--tavern-text-primary)">
-            我的角色库 ({{ cards.length }})
-          </h2>
-          <p class="text-sm m-0 mt-1" style="color: var(--tavern-text-secondary)">
-            创作原创角色卡、配置情绪差分立绘与 RPG 数值触发规则，全面兼容 SillyTavern V2 PNG / JSON 双向导入导出。
+  <div class="max-w-[1320px] mx-auto w-full">
+    <!-- COLD-START EMPTY HERO STAGE -->
+    <section
+      v-if="showEmptyHero"
+      class="min-h-[76vh] flex flex-col items-center justify-center text-center px-4 py-10"
+      data-testid="empty-hero-stage"
+    >
+      <div class="max-w-[660px] w-full space-y-7">
+        <div class="space-y-3">
+          <div
+            class="inline-flex items-center gap-2 text-[11px] font-semibold tracking-[0.14em] uppercase"
+            style="color: var(--tavern-accent)"
+          >
+            <span class="w-1.5 h-1.5 rounded-full" style="background: var(--tavern-accent)" />
+            <span>5–15 分钟互动短剧本</span>
+          </div>
+
+          <h1
+            class="text-[30px] sm:text-[42px] font-bold tracking-[-0.03em] leading-[1.14] m-0"
+            style="color: var(--tavern-text-primary)"
+          >
+            一句话，创建你的第一个短剧本
+          </h1>
+
+          <p
+            class="text-[15px] leading-relaxed m-0 max-w-[520px] mx-auto"
+            style="color: var(--tavern-text-secondary)"
+          >
+            写下你想体验的人物关系或核心悬念，AI 将自动构建角色、本局小目标、配套世界观与剧情里程碑。
           </p>
         </div>
 
-        <div class="flex flex-wrap items-center gap-2.5 shrink-0">
-          <el-button
-            plain
-            :loading="importing"
-            :icon="UploadFilled"
-            @click="triggerImportFile"
+        <!-- Spotlight-style Input + Mode Pills + Primary CTA -->
+        <div class="space-y-4">
+          <div
+            class="rounded-2xl p-2 border transition-colors focus-within:border-[var(--tavern-accent)]"
+            style="
+              background: var(--tavern-bg-elevated);
+              border-color: var(--tavern-border);
+            "
           >
-            {{ importing ? '正在解析导入...' : '导入 SillyTavern V2 (JSON / PNG)' }}
-          </el-button>
+            <input
+              v-model="heroIdea"
+              type="text"
+              maxlength="300"
+              placeholder="例如：雨夜古董书店，偶遇失忆的落魄贵族，在黎明前揭开怀表的秘密"
+              class="w-full h-12 px-4 bg-transparent border-0 text-[15px] outline-none!"
+              style="color: var(--tavern-text-primary)"
+              data-testid="hero-idea-input"
+              @keyup.enter="handleHeroGenerate"
+            />
+          </div>
 
-          <el-button type="primary" :icon="Plus" @click="openCreateDialog">
-            新建角色卡
-          </el-button>
+          <div class="flex flex-col sm:flex-row items-center justify-center gap-3">
+            <!-- 3 Mode Capsules -->
+            <div class="apple-segmented" data-testid="hero-mode-pills">
+              <button
+                v-for="opt in heroModeOptions"
+                :key="opt.key"
+                type="button"
+                class="apple-segmented-btn"
+                :class="{ 'is-active': heroTemplateKey === opt.key }"
+                :data-testid="`hero-mode-${opt.key}`"
+                @click="heroTemplateKey = opt.key"
+              >
+                {{ opt.label }}
+              </button>
+            </div>
+
+            <!-- Warm Gold Primary CTA -->
+            <el-button
+              type="primary"
+              size="large"
+              round
+              :loading="heroGenerating"
+              :icon="MagicStick"
+              class="px-6!"
+              data-testid="hero-generate-btn"
+              @click="handleHeroGenerate"
+            >
+              {{ heroGenerating ? '正在构思剧本...' : '一键生成短剧本' }}
+            </el-button>
+          </div>
         </div>
-      </div>
 
-      <!-- Search & Tag Filters -->
-      <div
-        class="pt-4 border-t flex flex-col md:flex-row md:items-center gap-3"
-        style="border-color: var(--tavern-border-subtle)"
-      >
-        <el-input
-          v-model="keyword"
-          clearable
-          placeholder="搜索角色名称、简介、性格或设定关键词..."
-          :prefix-icon="Search"
-          class="md:w-80!"
-          @input="handleKeywordInput"
-          @clear="fetchCharacters(false)"
-        />
-
-        <div class="flex flex-wrap items-center gap-1.5 flex-1">
+        <div>
           <button
             type="button"
-            class="px-3 py-1 rounded-full text-xs font-medium border cursor-pointer transition-all"
+            class="text-[13px] bg-transparent border-0 p-1 cursor-pointer transition-opacity hover:opacity-80"
+            style="color: var(--tavern-text-muted)"
+            data-testid="hero-manual-link"
+            @click="openCreateDialog('manual')"
+          >
+            或者，空白手动填写 →
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- NON-EMPTY / FILTERED GALLERY VIEW -->
+    <div v-else class="space-y-6">
+      <!-- Minimal Top Utility Row (No Nested Glass Header Box) -->
+      <header class="space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div class="flex items-baseline gap-2.5">
+            <h1
+              class="text-[28px] lg:text-[32px] font-bold tracking-[-0.025em] leading-none m-0"
+              style="color: var(--tavern-text-primary)"
+            >
+              我的剧本
+            </h1>
+            <span
+              v-if="initialLoadDone"
+              class="text-sm font-medium tabular-nums"
+              style="color: var(--tavern-text-muted)"
+            >
+              {{ cards.length }}
+            </span>
+          </div>
+
+          <div class="flex items-center gap-2.5">
+            <el-input
+              v-model="keyword"
+              clearable
+              placeholder="搜索剧本、小目标或标签..."
+              :prefix-icon="Search"
+              class="w-full sm:w-64! script-search-capsule"
+              data-testid="characters-search-input"
+              @input="handleKeywordInput"
+              @clear="fetchCharacters(false)"
+            />
+
+            <el-button
+              type="primary"
+              round
+              :icon="Plus"
+              class="shrink-0"
+              data-testid="create-script-btn"
+              @click="openCreateDialog('idea')"
+            >
+              创建短剧本
+            </el-button>
+          </div>
+        </div>
+
+        <!-- Horizontal Minimal Tag Filter Row -->
+        <div
+          v-if="knownTags.length > 0"
+          class="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar"
+          data-testid="characters-tag-filters"
+        >
+          <button
+            type="button"
+            class="px-3.5 py-1.5 rounded-full text-[13px] font-medium border-0 cursor-pointer shrink-0 transition-colors"
             :style="
               !selectedTag
                 ? {
-                    background: 'var(--tavern-accent)',
-                    borderColor: 'var(--tavern-accent)',
-                    color: '#16100a'
+                    background: 'var(--tavern-text-primary)',
+                    color: 'var(--tavern-bg-base)'
                   }
                 : {
                     background: 'transparent',
-                    borderColor: 'var(--tavern-border-subtle)',
                     color: 'var(--tavern-text-secondary)'
                   }
             "
             @click="selectTagFilter('')"
           >
-            全部标签
+            全部
           </button>
 
           <button
             v-for="tag in knownTags"
             :key="tag"
             type="button"
-            class="px-3 py-1 rounded-full text-xs font-medium border cursor-pointer transition-all"
+            class="px-3.5 py-1.5 rounded-full text-[13px] font-medium border-0 cursor-pointer shrink-0 transition-colors hover:text-[var(--tavern-text-primary)]"
             :style="
               selectedTag === tag
                 ? {
-                    background: 'var(--tavern-accent-soft)',
-                    borderColor: 'var(--tavern-accent)',
-                    color: 'var(--tavern-accent-bright)'
+                    background: 'var(--tavern-text-primary)',
+                    color: 'var(--tavern-bg-base)'
                   }
                 : {
                     background: 'transparent',
-                    borderColor: 'var(--tavern-border-subtle)',
                     color: 'var(--tavern-text-secondary)'
                   }
             "
             @click="selectTagFilter(tag)"
           >
-            # {{ tag }}
+            {{ tag }}
           </button>
 
-          <el-button
+          <button
             v-if="hasActiveFilter"
-            link
-            size="small"
-            type="primary"
+            type="button"
+            class="ml-1 px-2.5 py-1 text-xs bg-transparent border-0 cursor-pointer shrink-0"
+            style="color: var(--tavern-accent)"
             @click="clearFilters"
           >
-            重置筛选
-          </el-button>
+            重置
+          </button>
+        </div>
+      </header>
+
+      <!-- Loading Skeletons -->
+      <div v-if="loading && !initialLoadDone" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+        <div
+          v-for="n in 3"
+          :key="n"
+          class="rounded-2xl overflow-hidden border"
+          style="background: var(--tavern-bg-elevated); border-color: var(--tavern-border-subtle)"
+        >
+          <div class="aspect-[16/10] w-full" style="background: var(--tavern-bg-hover)" />
+          <div class="p-5 space-y-3">
+            <div class="h-5 w-1/2 rounded" style="background: var(--tavern-bg-hover)" />
+            <div class="h-4 w-5/6 rounded" style="background: var(--tavern-bg-hover)" />
+            <div class="h-4 w-2/3 rounded" style="background: var(--tavern-bg-hover)" />
+          </div>
         </div>
       </div>
 
-      <input
-        ref="importInputRef"
-        type="file"
-        accept=".png,.json,image/png,application/json"
-        class="hidden"
-        @change="handleImportFileChange"
-      />
-    </section>
-
-    <!-- Loading State -->
-    <div
-      v-if="loading"
-      class="tavern-glass rounded-2xl p-12 text-center text-sm"
-      style="color: var(--tavern-text-secondary)"
-    >
-      正在翻阅酒馆角色档案...
-    </div>
-
-    <!-- Empty State -->
-    <div
-      v-else-if="cards.length === 0"
-      class="tavern-glass rounded-2xl p-12 text-center space-y-4"
-    >
-      <div class="w-16 h-16 mx-auto rounded-2xl flex items-center justify-center tavern-badge-gold">
-        <el-icon :size="30"><UserFilled /></el-icon>
-      </div>
-      <div>
-        <h3 class="text-base font-semibold m-0" style="color: var(--tavern-text-primary)">
-          {{ hasActiveFilter ? '没有匹配当前筛选条件的角色卡' : '你的角色库还是空的' }}
-        </h3>
-        <p class="text-sm m-0 mt-1.5" style="color: var(--tavern-text-secondary)">
-          {{
-            hasActiveFilter
-              ? '尝试更换关键词或清除标签筛选条件。'
-              : '点击「新建角色卡」亲手塑造第一位伙伴，或直接导入现有的 SillyTavern V2 PNG / JSON 角色卡。'
-          }}
-        </p>
-      </div>
-      <div class="flex flex-wrap items-center justify-center gap-3">
-        <el-button v-if="hasActiveFilter" @click="clearFilters">查看全部角色</el-button>
-        <template v-else>
-          <el-button plain :icon="UploadFilled" @click="triggerImportFile">
-            导入 V2 角色卡
-          </el-button>
-          <el-button type="primary" :icon="Plus" @click="openCreateDialog">
-            新建第一张角色卡
-          </el-button>
-        </template>
-      </div>
-    </div>
-
-    <!-- Character Card Grid -->
-    <div v-else class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
-      <article
-        v-for="card in cards"
-        :key="card.id"
-        class="tavern-glass rounded-2xl p-5 flex flex-col justify-between gap-4 tavern-card-hover"
+      <!-- Filtered Empty Result -->
+      <div
+        v-else-if="cards.length === 0 && hasActiveFilter"
+        class="py-20 text-center space-y-3"
       >
-        <div class="space-y-3.5">
-          <!-- Top Row: Avatar + Name + Badges -->
-          <div class="flex items-start gap-3.5">
+        <div class="text-base font-semibold" style="color: var(--tavern-text-primary)">
+          没有找到匹配的短剧本
+        </div>
+        <p class="text-sm m-0" style="color: var(--tavern-text-muted)">
+          换个关键词或清除标签筛选试试。
+        </p>
+        <div class="pt-1">
+          <el-button round @click="clearFilters">查看全部剧本</el-button>
+        </div>
+      </div>
+
+      <!-- Apple TV+ Poster-Style 3-Column Script Gallery -->
+      <div
+        v-else
+        class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6"
+        data-testid="characters-poster-grid"
+      >
+        <article
+          v-for="card in cards"
+          :key="card.id"
+          class="group rounded-2xl overflow-hidden border flex flex-col transition-colors duration-200 hover:border-[var(--tavern-border)]"
+          style="
+            background: var(--tavern-bg-elevated);
+            border-color: var(--tavern-border-subtle);
+          "
+          :data-testid="`script-card-${card.id}`"
+        >
+          <!-- Upper 16:10 Poster Cover -->
+          <div
+            class="relative aspect-[16/10] w-full overflow-hidden cursor-pointer shrink-0"
+            style="background: var(--tavern-bg-hover)"
+            @click="startChatWithCard(card)"
+          >
+            <img
+              v-if="card.avatarUrl"
+              :src="resolveMediaUrl(card.avatarUrl)"
+              :alt="card.name"
+              class="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+            />
             <div
-              class="w-16 h-16 rounded-2xl overflow-hidden shrink-0 flex items-center justify-center border"
-              style="border-color: var(--tavern-border); background: var(--tavern-accent-soft)"
+              v-else
+              class="w-full h-full flex items-center justify-center"
+              style="
+                background: radial-gradient(
+                  circle at 50% 35%,
+                  var(--tavern-accent-soft),
+                  var(--tavern-bg-sidebar)
+                );
+              "
             >
-              <img
-                v-if="card.avatarUrl"
-                :src="resolveMediaUrl(card.avatarUrl)"
-                :alt="card.name"
-                class="w-full h-full object-cover"
-              />
-              <span v-else class="text-2xl font-bold" style="color: var(--tavern-accent-bright)">
+              <span
+                class="text-5xl font-bold tracking-tight select-none opacity-80"
+                style="color: var(--tavern-accent)"
+              >
                 {{ card.name.slice(0, 1).toUpperCase() }}
               </span>
             </div>
 
-            <div class="min-w-0 flex-1 space-y-1.5">
-              <h3 class="text-base font-bold m-0 truncate" style="color: var(--tavern-text-primary)">
-                {{ card.name }}
-              </h3>
+            <!-- Subtle Vignette Gradient -->
+            <div
+              class="absolute inset-0 pointer-events-none"
+              style="
+                background: linear-gradient(
+                  to top,
+                  rgba(0, 0, 0, 0.56) 0%,
+                  rgba(0, 0, 0, 0.06) 48%,
+                  rgba(0, 0, 0, 0.24) 100%
+                );
+              "
+            />
 
-              <div class="flex flex-wrap items-center gap-1.5">
-                <span
-                  class="px-2 py-0.5 rounded-full text-[11px] font-semibold"
-                  :class="getRpgModeBadge(card).active ? 'tavern-badge-gold' : ''"
-                  :style="
-                    !getRpgModeBadge(card).active
-                      ? {
-                          background: 'rgba(255, 255, 255, 0.06)',
-                          color: 'var(--tavern-text-secondary)',
-                          border: '1px solid var(--tavern-border-subtle)'
-                        }
-                      : undefined
-                  "
-                >
-                  {{ getRpgModeBadge(card).label }}
-                </span>
+            <!-- Top-Left: Single Frosted Mode Pill -->
+            <span
+              class="absolute top-3 left-3 px-2.5 py-1 rounded-full text-[11px] font-medium tracking-wide"
+              style="
+                background: rgba(18, 18, 20, 0.62);
+                backdrop-filter: blur(16px) saturate(160%);
+                -webkit-backdrop-filter: blur(16px) saturate(160%);
+                color: #f5f5f7;
+                border: 1px solid rgba(255, 255, 255, 0.14);
+              "
+            >
+              {{ getModeLabel(card) }}
+            </span>
 
-                <span
-                  class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px]"
+            <!-- Top-Right: Hover-Reveal Overflow Menu (Edit / Delete) -->
+            <div
+              class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity duration-200"
+              @click.stop
+            >
+              <el-dropdown trigger="click" placement="bottom-end">
+                <button
+                  type="button"
+                  class="w-8 h-8 rounded-full border-0 flex items-center justify-center cursor-pointer transition-colors"
                   style="
-                    background: rgba(255, 255, 255, 0.04);
-                    color: var(--tavern-text-secondary);
-                    border: 1px solid var(--tavern-border-subtle);
+                    background: rgba(18, 18, 20, 0.68);
+                    backdrop-filter: blur(16px) saturate(160%);
+                    -webkit-backdrop-filter: blur(16px) saturate(160%);
+                    color: #f5f5f7;
+                    border: 1px solid rgba(255, 255, 255, 0.16);
                   "
+                  aria-label="剧本更多操作"
+                  :data-testid="`script-card-menu-${card.id}`"
                 >
-                  <el-icon :size="11"><Picture /></el-icon>
-                  {{ getSpriteCount(card) }} 张差分立绘
-                </span>
-
-                <span
-                  v-if="card.defaultWorldbookTitle"
-                  class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] max-w-44 truncate tavern-badge-keyword"
-                  :title="`默认世界书：${card.defaultWorldbookTitle}`"
-                >
-                  <el-icon :size="11" class="shrink-0"><Reading /></el-icon>
-                  <span class="truncate">{{ card.defaultWorldbookTitle }}</span>
-                </span>
-              </div>
+                  <el-icon :size="15"><MoreFilled /></el-icon>
+                </button>
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item :icon="Edit" @click="openEditDialog(card)">
+                      编辑剧本
+                    </el-dropdown-item>
+                    <el-dropdown-item
+                      :icon="Delete"
+                      divided
+                      @click="handleDelete(card)"
+                    >
+                      <span style="color: var(--tavern-negative)">删除剧本</span>
+                    </el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
             </div>
           </div>
 
-          <!-- Tags -->
-          <div v-if="card.tags && card.tags.length > 0" class="flex flex-wrap gap-1.5">
-            <span
-              v-for="tag in card.tags.slice(0, 5)"
-              :key="tag"
-              class="px-2 py-0.5 rounded-md text-[11px]"
-              style="
-                background: var(--tavern-accent-soft);
-                color: var(--tavern-accent-bright);
-              "
-            >
-              # {{ tag }}
-            </span>
-            <span
-              v-if="card.tags.length > 5"
-              class="text-[11px] px-1"
-              style="color: var(--tavern-text-muted)"
-            >
-              +{{ card.tags.length - 5 }}
-            </span>
+          <!-- Lower Minimal Card Body -->
+          <div class="p-5 flex-1 flex flex-col justify-between gap-4">
+            <div class="space-y-2.5">
+              <h2
+                class="text-[17px] font-semibold tracking-[-0.015em] m-0 truncate"
+                style="color: var(--tavern-text-primary)"
+              >
+                {{ card.name }}
+              </h2>
+
+              <!-- Pinned Story Goal Led by Warm Gold Dot -->
+              <div class="flex items-start gap-2">
+                <span
+                  class="w-1.5 h-1.5 rounded-full mt-[6px] shrink-0"
+                  style="background: var(--tavern-accent)"
+                />
+                <p
+                  class="text-[13px] font-medium leading-[1.45] m-0 line-clamp-2"
+                  style="color: var(--tavern-text-primary)"
+                >
+                  {{ card.storyGoal || '自由展开 5–15 分钟沉浸互动短剧情' }}
+                </p>
+              </div>
+
+              <!-- Muted 2-Line Description -->
+              <p
+                class="text-[13px] leading-relaxed m-0 line-clamp-2"
+                style="color: var(--tavern-text-secondary)"
+              >
+                {{ card.description || card.personality || '点击开始入戏，步入这一场午夜剧场。' }}
+              </p>
+            </div>
+
+            <!-- Single Clean Entry Action -->
+            <div class="pt-1 flex items-center justify-between">
+              <button
+                type="button"
+                class="inline-flex items-center gap-1 text-[13.5px] font-semibold bg-transparent border-0 p-0 cursor-pointer transition-opacity hover:opacity-80"
+                style="color: var(--tavern-accent)"
+                :data-testid="`start-script-btn-${card.id}`"
+                @click="startChatWithCard(card)"
+              >
+                <span>开始入戏</span>
+                <span aria-hidden="true">→</span>
+              </button>
+            </div>
           </div>
-
-          <!-- Description -->
-          <p
-            class="text-sm leading-relaxed m-0 line-clamp-3 min-h-14 whitespace-pre-wrap"
-            style="color: var(--tavern-text-secondary)"
-          >
-            {{ card.description || card.personality || '暂无角色简介，点击「编辑」补充背景故事、开场白与 RPG 规则。' }}
-          </p>
-        </div>
-
-        <!-- Footer Actions -->
-        <div
-          class="pt-3.5 border-t flex flex-wrap items-center justify-between gap-2"
-          style="border-color: var(--tavern-border-subtle)"
-        >
-          <div class="flex flex-wrap items-center gap-1.5">
-            <el-button
-              size="small"
-              type="primary"
-              :icon="ChatDotRound"
-              @click="startChatWithCard(card)"
-            >
-              开始对话
-            </el-button>
-            <el-button size="small" type="primary" plain :icon="Edit" @click="openEditDialog(card)">
-              编辑
-            </el-button>
-            <el-button
-              size="small"
-              plain
-              :icon="Download"
-              :loading="exportingKey === `png-${card.id}`"
-              @click="handleExportPng(card)"
-            >
-              导出 PNG
-            </el-button>
-            <el-button
-              size="small"
-              plain
-              :icon="Download"
-              :loading="exportingKey === `json-${card.id}`"
-              @click="handleExportJson(card)"
-            >
-              导出 JSON
-            </el-button>
-          </div>
-
-          <el-button
-            size="small"
-            type="danger"
-            plain
-            :icon="Delete"
-            @click="handleDelete(card)"
-          >
-            删除
-          </el-button>
-        </div>
-      </article>
+        </article>
+      </div>
     </div>
 
-    <!-- Create / Edit Modal -->
+    <!-- Progressive Unified Create / Edit Modal -->
     <CharacterEditorDialog
       v-model:visible="editorVisible"
       :character="editingCard"
+      :initial-mode="editorInitialMode"
+      :initial-draft="editorInitialDraft"
       @saved="handleEditorSaved"
     />
   </div>
 </template>
+
+<style scoped>
+.script-search-capsule :deep(.el-input__wrapper) {
+  border-radius: 9999px !important;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+</style>

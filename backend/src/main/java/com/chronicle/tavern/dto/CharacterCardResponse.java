@@ -4,7 +4,6 @@ import com.fasterxml.jackson.annotation.JsonFormat;
 
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Map;
 
 public record CharacterCardResponse(
         Long id,
@@ -13,11 +12,9 @@ public record CharacterCardResponse(
         String description,
         String personality,
         String scenario,
+        String storyGoal,
         String firstMessage,
-        String exampleDialogue,
-        String systemPrompt,
         String avatarUrl,
-        Map<String, String> emotionSprites,
         RpgSchemaConfig rpgSchema,
         Long defaultWorldbookId,
         String defaultWorldbookTitle,

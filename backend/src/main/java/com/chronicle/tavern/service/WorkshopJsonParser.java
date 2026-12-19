@@ -86,23 +86,6 @@ public class WorkshopJsonParser {
         );
     }
 
-    /**
-     * Cleans up single-field AI polish output (strips accidental markdown code fences or BOM).
-     */
-    public String cleanPlainTextOutput(String rawContent) {
-        if (rawContent == null) {
-            return "";
-        }
-        String text = stripBom(rawContent).trim();
-        Matcher matcher = FENCED_BLOCK_PATTERN.matcher(text);
-        if (matcher.matches()) {
-            text = matcher.group(1).trim();
-        } else if (text.startsWith("```")) {
-            text = stripLeadingTrailingFence(text);
-        }
-        return text.trim();
-    }
-
     private JsonNode tryParseObject(ObjectMapper mapper, String candidate) {
         if (candidate == null || candidate.isBlank()) {
             return null;
