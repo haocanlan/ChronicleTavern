@@ -130,19 +130,6 @@ public class ChatController {
         return ApiResponse.ok("会话世界书配置已更新", chatService.updateSessionWorldbooks(id, userId, request));
     }
 
-    @PatchMapping("/{id}/worldbooks/entries/{entryId}")
-    public ApiResponse<ChatSessionDetailResponse> toggleWorldbookEntry(
-            @PathVariable("id") Long id,
-            @PathVariable("entryId") Long entryId,
-            @Valid @RequestBody ToggleSessionWorldbookEntryRequest request
-    ) {
-        Long userId = CurrentUserContext.requireUserId();
-        return ApiResponse.ok(
-                "词条开关已更新",
-                chatService.toggleSessionWorldbookEntry(id, entryId, userId, Boolean.TRUE.equals(request.getEnabled()))
-        );
-    }
-
     @PatchMapping("/{id}/rpg-state")
     public ApiResponse<UpdateRpgStateResponse> updateNodeRpgState(
             @PathVariable("id") Long id,

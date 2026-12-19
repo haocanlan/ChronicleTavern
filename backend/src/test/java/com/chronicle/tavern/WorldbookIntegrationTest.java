@@ -1,6 +1,10 @@
 package com.chronicle.tavern;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.client.WireMock;
+import com.github.tomakehurst.wiremock.verification.LoggedRequest;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MvcResult;
@@ -10,16 +14,34 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class WorldbookIntegrationTest extends AbstractIntegrationTest {
+
+    private WireMockServer wireMockServer;
+
+    @AfterEach
+    void tearDownWireMock() {
+        if (wireMockServer != null && wireMockServer.isRunning()) {
+            wireMockServer.stop();
+        }
+    }
+
+    private WireMockServer startWireMock() {
+        wireMockServer = new WireMockServer(wireMockConfig().dynamicPort());
+        wireMockServer.start();
+        return wireMockServer;
+    }
 
     @Test
     void worldbookCrudSearchNullClearingAndEntryCountSummary() throws Exception {
@@ -577,6 +599,221 @@ class WorldbookIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.defaultWorldbookId").isEmpty())
                 .andExpect(jsonPath("$.data.defaultWorldbookTitle").isEmpty());
+    }
+
+    @Test
+    void manualEntryDefaultsWithoutHiddenFieldsAndPreservesHiddenTriggerMetadataOnSimplifiedUpdate() throws Exception {
+        TestUserSession user = registerUser("simple_wb_user", "pass1234", "极简设定作者");
+        Long wbId = createWorldbook(user, "极简世界观手册", "无门槛设定集", List.of());
+
+        // 1. Create manual entry with ONLY title & content (no triggerMode, keywords, priority, enabled)
+        MvcResult createRes = mockMvc.perform(post("/api/worldbooks/{wbId}/entries", wbId)
+                        .header("Authorization", user.bearerHeader())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "title", "港口宵禁令",
+                                "content", "每晚十点后港口钟楼鸣响，无通行证者禁止登船。"
+                        ))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.title").value("港口宵禁令"))
+                .andExpect(jsonPath("$.data.triggerMode").value("CONSTANT"))
+                .andExpect(jsonPath("$.data.keywords.length()").value(0))
+                .andExpect(jsonPath("$.data.priority").value(100))
+                .andExpect(jsonPath("$.data.enabled").value(true))
+                .andReturn();
+        Long manualEntryId = readId(createRes);
+        assertThat(manualEntryId).isPositive();
+
+        // 2. Create a KEYWORD entry with hidden keywords & priority, then update via simplified payload (title/content/enabled only)
+        MvcResult kwRes = mockMvc.perform(post("/api/worldbooks/{wbId}/entries", wbId)
+                        .header("Authorization", user.bearerHeader())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "title", "黑鸦信标",
+                                "triggerMode", "KEYWORD",
+                                "keywords", List.of("黑鸦", "信标"),
+                                "content", "旧设定正文",
+                                "priority", 220,
+                                "enabled", true
+                        ))))
+                .andExpect(status().isCreated())
+                .andReturn();
+        Long kwEntryId = readId(kwRes);
+
+        mockMvc.perform(put("/api/worldbooks/{wbId}/entries/{entryId}", wbId, kwEntryId)
+                        .header("Authorization", user.bearerHeader())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "title", "黑鸦信标·修订",
+                                "content", "修订后的设定正文，仍应保留隐藏的关键词触发元数据。",
+                                "enabled", true
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.title").value("黑鸦信标·修订"))
+                .andExpect(jsonPath("$.data.triggerMode").value("KEYWORD"))
+                .andExpect(jsonPath("$.data.keywords.length()").value(2))
+                .andExpect(jsonPath("$.data.keywords[0]").value("黑鸦"))
+                .andExpect(jsonPath("$.data.keywords[1]").value("信标"))
+                .andExpect(jsonPath("$.data.priority").value(220));
+    }
+
+    @Test
+    void aiOneLineWorldbookExpansionGeneratesHiddenKeywordsAndInjectsOnKeywordMatchInChat() throws Exception {
+        TestUserSession alice = registerUser("ai_wb_alice", "pass1234", "设定扩写作者");
+        TestUserSession bob = registerUser("ai_wb_bob", "pass1234", "外部访客");
+
+        Long wbId = createWorldbook(alice, "霓虹雨城地下设定", "赛博朋克近未来雨夜都市", List.of("赛博朋克"));
+
+        // 1. Without any configured model -> 400 MODEL_NOT_CONFIGURED
+        mockMvc.perform(post("/api/worldbooks/{wbId}/entries/generate", wbId)
+                        .header("Authorization", alice.bearerHeader())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "prompt", "补充地下黑市义体诊所的规矩与传闻"
+                        ))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("MODEL_NOT_CONFIGURED"));
+
+        // 2. Ownership isolation: Bob cannot generate entries into Alice's worldbook -> 403
+        mockMvc.perform(post("/api/worldbooks/{wbId}/entries/generate", wbId)
+                        .header("Authorization", bob.bearerHeader())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "prompt", "越权扩写"
+                        ))))
+                .andExpect(status().isForbidden());
+
+        // 3. Configure WireMock default model for Alice & stub structured JSON response (wrapped in markdown fence)
+        WireMockServer wm = startWireMock();
+        mockMvc.perform(post("/api/models")
+                        .header("Authorization", alice.bearerHeader())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "name", "WB Expand WM",
+                                "baseUrl", wm.baseUrl() + "/v1",
+                                "apiKey", "sk-wb-expand-123456",
+                                "modelName", "deepseek-chat"
+                        ))))
+                .andExpect(status().isCreated());
+
+        String generatedJson = """
+                ```json
+                {
+                  "entries": [
+                    {
+                      "title": "黑市义体诊所·不问来路",
+                      "content": "AI_EXPANDED_CLINIC_LORE 霓虹雨城下层巷弄的地下诊所只收匿名信用点，手术台背后藏着旧时代军用神经接口。",
+                      "triggerMode": "KEYWORD",
+                      "keywords": ["黑市诊所", "义体医生", "神经接口"],
+                      "priority": 115
+                    },
+                    {
+                      "title": "雨城常驻法则·酸雨宵禁",
+                      "content": "AI_EXPANDED_CONST_ACID_RAIN 每逢凌晨酸雨倾盆，地表巡逻无人机将全面切换至警戒频段。",
+                      "triggerMode": "CONSTANT",
+                      "keywords": [],
+                      "priority": 140
+                    }
+                  ]
+                }
+                ```
+                """;
+        wm.stubFor(WireMock.post(WireMock.urlEqualTo("/v1/chat/completions"))
+                .willReturn(WireMock.aResponse()
+                        .withStatus(200)
+                        .withHeader("Content-Type", "application/json")
+                        .withBody(objectMapper.writeValueAsString(Map.of(
+                                "choices", List.of(Map.of(
+                                        "message", Map.of("role", "assistant", "content", generatedJson)
+                                ))
+                        )))));
+
+        // 4. Call AI one-line expansion endpoint -> persists entries with hidden triggerMode, keywords & priority
+        mockMvc.perform(post("/api/worldbooks/{wbId}/entries/generate", wbId)
+                        .header("Authorization", alice.bearerHeader())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "prompt", "补充地下黑市义体诊所的规矩以及雨城夜间的酸雨宵禁"
+                        ))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.worldbookId").value(wbId))
+                .andExpect(jsonPath("$.data.modelName").value("deepseek-chat"))
+                .andExpect(jsonPath("$.data.repaired").value(true))
+                .andExpect(jsonPath("$.data.entries.length()").value(2))
+                .andExpect(jsonPath("$.data.entries[0].title").value("黑市义体诊所·不问来路"))
+                .andExpect(jsonPath("$.data.entries[0].triggerMode").value("KEYWORD"))
+                .andExpect(jsonPath("$.data.entries[0].keywords[0]").value("黑市诊所"))
+                .andExpect(jsonPath("$.data.entries[0].priority").value(115))
+                .andExpect(jsonPath("$.data.entries[0].enabled").value(true))
+                .andExpect(jsonPath("$.data.entries[1].triggerMode").value("CONSTANT"))
+                .andExpect(jsonPath("$.data.entries[1].priority").value(140));
+
+        // 5. Bind worldbook to a character, open a chat session, and verify hidden keyword triggers smart injection!
+        MvcResult cardRes = mockMvc.perform(post("/api/characters")
+                        .header("Authorization", alice.bearerHeader())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "name", "赛博侦探·零",
+                                "description", "穿行于霓虹雨城底层的独立调查员",
+                                "firstMessage", "霓虹招牌在雨幕中闪烁，你推开了事务所的门。",
+                                "defaultWorldbookId", wbId
+                        ))))
+                .andExpect(status().isCreated())
+                .andReturn();
+        Long cardId = readId(cardRes);
+
+        MvcResult sessionRes = mockMvc.perform(post("/api/chat/sessions")
+                        .header("Authorization", alice.bearerHeader())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("characterCardId", cardId))))
+                .andExpect(status().isCreated())
+                .andReturn();
+        Long sessionId = objectMapper.readTree(sessionRes.getResponse().getContentAsString(StandardCharsets.UTF_8))
+                .path("data").path("session").path("id").asLong();
+
+        // Stub SSE chat response
+        String sseBody = "data: " + objectMapper.writeValueAsString(Map.of(
+                "choices", List.of(Map.of("delta", Map.of("content", "我记下了这条线索。")))
+        )) + "\n\ndata: [DONE]\n\n";
+        wm.resetAll();
+        wm.stubFor(WireMock.post(WireMock.urlEqualTo("/v1/chat/completions"))
+                .willReturn(WireMock.aResponse()
+                        .withStatus(200)
+                        .withHeader("Content-Type", "text/event-stream; charset=UTF-8")
+                        .withBody(sseBody)));
+
+        // Turn 1: No keyword mentioned -> CONSTANT entry injected, KEYWORD entry NOT injected
+        MvcResult async1 = mockMvc.perform(post("/api/chat/sessions/{id}/messages/stream", sessionId)
+                        .header("Authorization", alice.bearerHeader())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("content", "今晚的雨下得真大。"))))
+                .andExpect(request().asyncStarted())
+                .andReturn();
+        async1.getAsyncResult(10_000);
+        mockMvc.perform(asyncDispatch(async1)).andExpect(status().isOk());
+
+        List<LoggedRequest> reqs1 = wm.findAll(WireMock.postRequestedFor(WireMock.urlEqualTo("/v1/chat/completions")));
+        String sysPrompt1 = objectMapper.readTree(reqs1.get(0).getBodyAsString())
+                .path("messages").get(0).path("content").asText();
+        assertThat(sysPrompt1).contains("AI_EXPANDED_CONST_ACID_RAIN");
+        assertThat(sysPrompt1).doesNotContain("AI_EXPANDED_CLINIC_LORE");
+
+        // Turn 2: Mention keyword "黑市诊所" -> BOTH CONSTANT and AI-generated KEYWORD entry injected!
+        wm.resetRequests();
+        MvcResult async2 = mockMvc.perform(post("/api/chat/sessions/{id}/messages/stream", sessionId)
+                        .header("Authorization", alice.bearerHeader())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("content", "听说下城区那家黑市诊所出了事。"))))
+                .andExpect(request().asyncStarted())
+                .andReturn();
+        async2.getAsyncResult(10_000);
+        mockMvc.perform(asyncDispatch(async2)).andExpect(status().isOk());
+
+        List<LoggedRequest> reqs2 = wm.findAll(WireMock.postRequestedFor(WireMock.urlEqualTo("/v1/chat/completions")));
+        String sysPrompt2 = objectMapper.readTree(reqs2.get(0).getBodyAsString())
+                .path("messages").get(0).path("content").asText();
+        assertThat(sysPrompt2).contains("AI_EXPANDED_CONST_ACID_RAIN");
+        assertThat(sysPrompt2).contains("AI_EXPANDED_CLINIC_LORE");
     }
 
     private Long createWorldbook(TestUserSession user, String title, String description, List<String> tags) throws Exception {

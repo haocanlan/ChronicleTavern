@@ -46,12 +46,25 @@ const emit = defineEmits<{
 
 const themeStore = useThemeStore()
 const layoutDirection = ref<'TB' | 'LR'>('TB')
+
+const isLight = computed(() => themeStore.theme === 'light')
+
+const dotPatternColor = computed(() =>
+  isLight.value ? 'rgba(0, 0, 0, 0.09)' : 'rgba(255, 255, 255, 0.11)'
+)
+
+const activeEdgeColor = computed(() => (isLight.value ? '#a6751e' : '#e5b869'))
+const branchEdgeColor = computed(() =>
+  isLight.value ? 'rgba(110, 110, 115, 0.28)' : 'rgba(161, 161, 166, 0.30)'
+)
+
 const miniMapMaskColor = computed(() =>
-  themeStore.theme === 'light' ? 'rgba(74, 52, 28, 0.14)' : 'rgba(13, 11, 16, 0.58)'
+  isLight.value ? 'rgba(245, 245, 247, 0.72)' : 'rgba(0, 0, 0, 0.68)'
 )
 const miniMapMaskStrokeColor = computed(() =>
-  themeStore.theme === 'light' ? 'rgba(184, 119, 24, 0.55)' : 'rgba(242, 190, 102, 0.45)'
+  isLight.value ? 'rgba(166, 117, 30, 0.45)' : 'rgba(229, 184, 105, 0.45)'
 )
+
 const { fitView, onNodesInitialized, onPaneReady } = useVueFlow('story-universe-flow')
 
 onPaneReady(() => {
@@ -76,35 +89,37 @@ const currentTreeNode = computed<ChatTreeNode | null>(() => {
   return nodeById.value.get(currId) ?? null
 })
 
-const statLabelMap = computed(() => {
-  const map = new Map<string, string>()
-  for (const def of props.rpgSchema?.stats || []) {
-    map.set(def.key, def.label)
-  }
-  return map
-})
+interface CompactStatBar {
+  key: string
+  label: string
+  value: number
+  percent: number
+}
 
 interface FlowNodeData {
   node: ChatTreeNode
   isRoot: boolean
-  compactStats: Array<{ key: string; label: string; value: number }>
+  compactStats: CompactStatBar[]
 }
 
-function buildCompactStats(node: ChatTreeNode): Array<{ key: string; label: string; value: number }> {
+function buildCompactStats(node: ChatTreeNode): CompactStatBar[] {
   const stats = node.rpgStateSnapshot?.stats
   if (!stats) return []
   const defs = props.rpgSchema?.stats || []
-  const result: Array<{ key: string; label: string; value: number }> = []
+  const result: CompactStatBar[] = []
   if (defs.length > 0) {
     for (const def of defs.slice(0, 3)) {
       if (typeof stats[def.key] === 'number') {
-        result.push({ key: def.key, label: def.label, value: stats[def.key] })
+        const val = stats[def.key]
+        const span = Math.max(1, def.maxValue - def.minValue)
+        const pct = Math.max(0, Math.min(100, Math.round(((val - def.minValue) / span) * 100)))
+        result.push({ key: def.key, label: def.label, value: val, percent: pct })
       }
     }
   } else {
     for (const [k, v] of Object.entries(stats).slice(0, 3)) {
       if (typeof v === 'number') {
-        result.push({ key: k, label: statLabelMap.value.get(k) || k, value: v })
+        result.push({ key: k, label: k, value: v, percent: Math.max(0, Math.min(100, v)) })
       }
     }
   }
@@ -129,8 +144,8 @@ const layoutGraph = computed<{ nodes: Node<FlowNodeData>[]; edges: Edge[] }>(() 
   }
 
   const isHorizontal = layoutDirection.value === 'LR'
-  const colSpacing = isHorizontal ? 330 : 295
-  const rowSpacing = isHorizontal ? 195 : 215
+  const colSpacing = isHorizontal ? 310 : 276
+  const rowSpacing = isHorizontal ? 176 : 196
 
   const positions = new Map<number, { x: number; y: number }>()
   const visited = new Set<number>()
@@ -162,7 +177,6 @@ const layoutGraph = computed<{ nodes: Node<FlowNodeData>[]; edges: Edge[] }>(() 
       placeSubtree(root, 0)
     }
   }
-  // Safety net for any orphan nodes
   for (const n of tree.nodes) {
     if (!visited.has(n.id)) {
       placeSubtree(n, n.depth)
@@ -189,16 +203,16 @@ const layoutGraph = computed<{ nodes: Node<FlowNodeData>[]; edges: Edge[] }>(() 
     id: e.id,
     source: String(e.source),
     target: String(e.target),
-    type: 'smoothstep',
-    animated: e.onActivePath,
+    type: 'default',
+    class: e.onActivePath ? 'star-edge-active' : 'star-edge-branch',
     style: e.onActivePath
       ? {
-          stroke: '#f2be66',
-          strokeWidth: 2.6
+          stroke: activeEdgeColor.value,
+          strokeWidth: 2.3
         }
       : {
-          stroke: 'rgba(181, 169, 152, 0.35)',
-          strokeWidth: 1.6
+          stroke: branchEdgeColor.value,
+          strokeWidth: 1.5
         }
   }))
 
@@ -208,7 +222,7 @@ const layoutGraph = computed<{ nodes: Node<FlowNodeData>[]; edges: Edge[] }>(() 
 function triggerFitView() {
   nextTick(() => {
     setTimeout(() => {
-      fitView({ padding: 0.28, duration: 280 })
+      fitView({ padding: 0.3, duration: 280 })
     }, 60)
   })
 }
@@ -238,64 +252,78 @@ function roleDisplay(node: ChatTreeNode, isRoot: boolean): string {
 
 function getMiniMapNodeColor(node: Node): string {
   const data = node.data as FlowNodeData | undefined
-  if (data?.node?.isCurrent) return '#f2be66'
-  if (data?.node?.onActivePath) return '#d99b38'
-  return '#5c5368'
+  if (data?.node?.isCurrent) return activeEdgeColor.value
+  if (data?.node?.onActivePath) return isLight.value ? '#bc8e3d' : '#b8924d'
+  return isLight.value ? '#c7c7cc' : '#3a3a3c'
 }
 </script>
 
 <template>
   <div
     class="flex-1 flex flex-col min-h-0 h-full overflow-hidden relative"
+    style="background: var(--tavern-bg-base)"
     data-testid="story-universe-graph"
   >
-    <!-- Graph Sub-Toolbar -->
+    <!-- Floating Top-Left Star-Map Telemetry Pill -->
     <div
-      class="px-4 py-2 border-b flex items-center justify-between gap-2 flex-wrap shrink-0 text-xs"
-      style="background: rgba(0, 0, 0, 0.12); border-color: var(--tavern-border-subtle)"
+      class="absolute top-15 left-4 z-10 tavern-floating-glass rounded-full px-3 py-1 flex items-center gap-2 text-[11.5px] tabular-nums pointer-events-auto"
     >
-      <div class="flex items-center gap-2 flex-wrap">
-        <span class="px-2.5 py-0.5 rounded-full tavern-badge-gold font-semibold">
-          共 {{ tree?.totalNodes ?? 0 }} 个剧情节点
-        </span>
-        <span
-          class="px-2.5 py-0.5 rounded-full"
-          style="background: rgba(96, 165, 250, 0.14); color: #93c5fd; border: 1px solid rgba(96, 165, 250, 0.28)"
-        >
-          {{ tree?.branchCount ?? 0 }} 条平行时间线
-        </span>
-        <span class="hidden md:inline text-[11px]" style="color: var(--tavern-text-muted)">
-          点击任意历史节点立即完成「时空跳转」，右侧 RPG 数值、背包与里程碑同步精确回滚
-        </span>
-      </div>
-
-      <div class="flex items-center gap-1.5 shrink-0">
-        <el-button-group size="small">
-          <el-button
-            :type="layoutDirection === 'TB' ? 'primary' : 'default'"
-            @click="layoutDirection = 'TB'"
-          >
-            纵向树
-          </el-button>
-          <el-button
-            :type="layoutDirection === 'LR' ? 'primary' : 'default'"
-            @click="layoutDirection = 'LR'"
-          >
-            横向树
-          </el-button>
-        </el-button-group>
-        <el-button size="small" :icon="Refresh" :loading="loading" @click="emit('refresh')" />
-      </div>
+      <span class="font-medium" style="color: var(--tavern-text-primary)">
+        {{ tree?.totalNodes ?? 0 }} 节点
+      </span>
+      <span style="color: var(--tavern-text-muted)">·</span>
+      <span class="font-medium" style="color: var(--tavern-accent)">
+        {{ tree?.branchCount ?? 0 }} 条时间线
+      </span>
+      <span
+        class="hidden md:inline pl-1 border-l text-[11px]"
+        style="border-color: var(--tavern-border-subtle); color: var(--tavern-text-muted)"
+      >
+        点击任意节点即时回溯
+      </span>
     </div>
 
-    <!-- Interactive Vue Flow Canvas -->
+    <!-- Floating Top-Right Layout Switcher & Refresh -->
+    <div class="absolute top-15 right-4 z-10 flex items-center gap-1.5">
+      <div class="apple-segmented !p-0.5 !rounded-lg">
+        <button
+          type="button"
+          class="apple-segmented-btn !px-2.5 !py-1 !text-[11.5px] !rounded-md"
+          :class="{ 'is-active': layoutDirection === 'TB' }"
+          @click="layoutDirection = 'TB'"
+        >
+          纵向
+        </button>
+        <button
+          type="button"
+          class="apple-segmented-btn !px-2.5 !py-1 !text-[11.5px] !rounded-md"
+          :class="{ 'is-active': layoutDirection === 'LR' }"
+          @click="layoutDirection = 'LR'"
+        >
+          横向
+        </button>
+      </div>
+
+      <button
+        type="button"
+        class="w-7.5 h-7.5 rounded-lg tavern-floating-glass flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--tavern-bg-hover)] disabled:opacity-45"
+        style="color: var(--tavern-text-secondary)"
+        :disabled="loading"
+        title="刷新星图"
+        @click="emit('refresh')"
+      >
+        <el-icon :size="13"><Refresh /></el-icon>
+      </button>
+    </div>
+
+    <!-- Interactive Midnight Star-Map Vue Flow Canvas -->
     <div class="flex-1 min-h-0 relative tavern-flow-wrapper">
       <div
         v-if="loading && !tree"
         class="absolute inset-0 flex items-center justify-center text-sm z-10"
-        style="color: var(--tavern-text-secondary)"
+        style="color: var(--tavern-text-muted)"
       >
-        正在构建平行宇宙剧情树...
+        正在绘制编年史星图...
       </div>
 
       <VueFlow
@@ -310,12 +338,12 @@ function getMiniMapNodeColor(node: Node): string {
         :elements-selectable="true"
         class="w-full h-full"
       >
-        <Background :gap="22" :size="1.2" pattern-color="rgba(217, 155, 56, 0.18)" />
-        <Controls position="top-right" :show-interactive="false" />
+        <Background :gap="24" :size="1.15" :pattern-color="dotPatternColor" />
+        <Controls position="bottom-left" :show-interactive="false" />
         <MiniMap
           position="bottom-right"
-          :width="160"
-          :height="104"
+          :width="150"
+          :height="96"
           :node-color="getMiniMapNodeColor"
           :mask-color="miniMapMaskColor"
           :mask-stroke-color="miniMapMaskStrokeColor"
@@ -329,42 +357,51 @@ function getMiniMapNodeColor(node: Node): string {
             v-if="!data.isRoot"
             type="target"
             :position="targetPosition"
-            class="!w-2.5 !h-2.5 !border-0"
-            :style="{ background: data.node.onActivePath ? '#f2be66' : 'rgba(181,169,152,0.45)' }"
+            class="!w-2 !h-2 !border-0"
+            :style="{
+              background: data.node.onActivePath ? activeEdgeColor : branchEdgeColor
+            }"
           />
 
           <div
-            class="story-flow-node w-[252px] rounded-xl p-2.5 border transition-all duration-200 cursor-pointer select-none"
+            class="star-node w-[236px] rounded-2xl p-3 border transition-all duration-200 cursor-pointer select-none"
             :class="{
-              'story-flow-node--current': data.node.isCurrent,
-              'story-flow-node--active': data.node.onActivePath && !data.node.isCurrent,
-              'story-flow-node--branch': !data.node.onActivePath
+              'star-node--current': data.node.isCurrent,
+              'star-node--active': data.node.onActivePath && !data.node.isCurrent,
+              'star-node--branch': !data.node.onActivePath
             }"
             :data-testid="`tree-node-${data.node.id}`"
             @click="handleCardClick(data.node)"
           >
-            <!-- Top Row: Role & Current / Label Badges -->
+            <!-- Top Row: Role Micro-Badge + Status -->
             <div class="flex items-center justify-between gap-1.5 mb-1.5">
               <div class="flex items-center gap-1.5 min-w-0">
                 <span
-                  class="text-[10px] px-1.5 py-0.5 rounded font-bold shrink-0"
-                  :style="
-                    data.isRoot
-                      ? { background: 'rgba(217,155,56,0.22)', color: '#f2be66' }
+                  class="w-1.5 h-1.5 rounded-full shrink-0"
+                  :style="{
+                    background: data.isRoot
+                      ? 'var(--tavern-accent)'
                       : data.node.role === 'USER'
-                        ? { background: 'rgba(96,165,250,0.2)', color: '#93c5fd' }
-                        : { background: 'rgba(192,132,252,0.2)', color: '#d8b4fe' }
-                  "
+                        ? 'var(--tavern-text-secondary)'
+                        : 'var(--tavern-accent)'
+                  }"
+                />
+                <span
+                  class="text-[11px] font-semibold truncate"
+                  style="color: var(--tavern-text-secondary)"
                 >
                   {{ roleDisplay(data.node, data.isRoot) }}
                 </span>
-                <span class="text-[10px] opacity-65 shrink-0" style="color: var(--tavern-text-muted)">
+                <span
+                  class="text-[10px] tabular-nums shrink-0"
+                  style="color: var(--tavern-text-muted)"
+                >
                   #{{ data.node.id }}
                 </span>
                 <span
                   v-if="data.node.siblingCount > 1"
-                  class="text-[9px] px-1.5 py-0.2 rounded-full shrink-0"
-                  style="background: rgba(255,255,255,0.08); color: var(--tavern-text-secondary)"
+                  class="text-[10px] px-1.5 rounded-full tabular-nums shrink-0"
+                  style="background: var(--tavern-bg-pill); color: var(--tavern-text-muted)"
                 >
                   {{ data.node.siblingIndex }}/{{ data.node.siblingCount }}
                 </span>
@@ -372,107 +409,158 @@ function getMiniMapNodeColor(node: Node): string {
 
               <span
                 v-if="data.node.isCurrent"
-                class="text-[9px] px-1.5 py-0.5 rounded-full font-bold shrink-0 inline-flex items-center gap-1"
-                style="background: var(--tavern-accent); color: #16100a"
+                class="text-[10px] px-1.5 py-0.5 rounded-full font-semibold shrink-0"
+                style="background: var(--tavern-accent); color: var(--tavern-accent-ink)"
               >
-                <span class="w-1.5 h-1.5 rounded-full bg-[#16100a] animate-pulse" />
                 当前
+              </span>
+              <span
+                v-else-if="data.node.status === 'INTERRUPTED'"
+                class="text-[10px] px-1.5 py-0.5 rounded-full shrink-0"
+                style="background: var(--tavern-bg-pill); color: var(--tavern-text-muted)"
+              >
+                已中断
               </span>
             </div>
 
-            <!-- Custom Branch Label -->
+            <!-- Optional Branch Label -->
             <div
               v-if="data.node.branchLabel"
-              class="mb-1.5 inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full font-semibold tavern-badge-gold max-w-full"
+              class="mb-1.5 inline-flex items-center gap-1 text-[10.5px] px-2 py-0.5 rounded-full font-medium max-w-full"
+              style="background: var(--tavern-accent-soft); color: var(--tavern-accent)"
             >
               <el-icon :size="10"><PriceTag /></el-icon>
               <span class="truncate">{{ data.node.branchLabel }}</span>
             </div>
 
-            <!-- Message Summary -->
+            <!-- 2-Line Key Excerpt -->
             <p
-              class="text-[11px] leading-snug m-0 line-clamp-2 min-h-[30px]"
+              class="text-[12px] leading-[1.52] m-0 line-clamp-2 min-h-[36px]"
               style="color: var(--tavern-text-primary)"
             >
               {{ data.node.summary || data.node.content }}
             </p>
 
-            <!-- RPG Delta Chips or Snapshot Summary -->
-            <div class="mt-2 pt-1.5 border-t flex flex-wrap items-center gap-1" style="border-color: var(--tavern-border-subtle)">
-              <template v-if="data.node.rpgStateDelta?.applied">
+            <!-- Compact Mini Stat Micro-Bars / Turn Delta Footer -->
+            <div
+              v-if="
+                (data.node.rpgStateDelta?.applied &&
+                  ((data.node.rpgStateDelta.statChanges?.length ?? 0) > 0 ||
+                    (data.node.rpgStateDelta.newlyUnlockedMilestones?.length ?? 0) > 0)) ||
+                data.compactStats.length > 0
+              "
+              class="mt-2.5 pt-2 border-t space-y-1.5"
+              style="border-color: var(--tavern-border-subtle)"
+            >
+              <div
+                v-if="
+                  data.node.rpgStateDelta?.applied &&
+                  ((data.node.rpgStateDelta.statChanges?.length ?? 0) > 0 ||
+                    (data.node.rpgStateDelta.newlyUnlockedMilestones?.length ?? 0) > 0)
+                "
+                class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] tabular-nums"
+              >
                 <span
                   v-for="sc in (data.node.rpgStateDelta.statChanges || []).slice(0, 3)"
                   :key="sc.key"
-                  class="text-[10px] px-1.5 py-0.2 rounded-full font-semibold"
-                  :class="sc.actualDelta >= 0 ? 'rpg-badge-pos' : 'rpg-badge-neg'"
+                  class="font-semibold"
+                  :style="{
+                    color: sc.actualDelta >= 0 ? 'var(--tavern-positive)' : 'var(--tavern-negative)'
+                  }"
                 >
                   {{ sc.label }} {{ formatDeltaVal(sc.actualDelta) }}
                 </span>
                 <span
                   v-for="ms in (data.node.rpgStateDelta.newlyUnlockedMilestones || []).slice(0, 1)"
                   :key="ms.ruleId"
-                  class="text-[10px] px-1.5 py-0.2 rounded-full font-bold inline-flex items-center gap-0.5 rpg-badge-milestone"
+                  class="inline-flex items-center gap-0.5 font-medium truncate max-w-full"
+                  style="color: var(--tavern-accent)"
                 >
                   <el-icon :size="9"><Trophy /></el-icon>
-                  {{ ms.milestoneTitle }}
+                  <span class="truncate">{{ ms.milestoneTitle }}</span>
                 </span>
-              </template>
+              </div>
 
-              <template v-else-if="data.compactStats.length > 0">
-                <span
-                  v-if="data.node.rpgStateSnapshot?.emotion"
-                  class="w-2 h-2 rounded-full shrink-0"
-                  :style="{ background: getEmotionMeta(data.node.rpgStateSnapshot.emotion).color }"
-                  :title="`情绪：${getEmotionMeta(data.node.rpgStateSnapshot.emotion).label}`"
-                />
-                <span
-                  v-for="st in data.compactStats"
+              <div
+                v-else-if="data.compactStats.length > 0"
+                class="grid gap-1.5"
+                :class="data.compactStats.length === 1 ? 'grid-cols-1' : 'grid-cols-2'"
+              >
+                <div
+                  v-for="st in data.compactStats.slice(0, 2)"
                   :key="st.key"
-                  class="text-[10px] px-1.5 py-0.2 rounded"
-                  style="background: rgba(255,255,255,0.06); color: var(--tavern-text-secondary)"
+                  class="space-y-1 min-w-0"
                 >
-                  {{ st.label }} {{ st.value }}
-                </span>
-              </template>
+                  <div class="flex items-center justify-between gap-1 text-[10px] tabular-nums">
+                    <span class="truncate" style="color: var(--tavern-text-muted)">
+                      {{ st.label }}
+                    </span>
+                    <span class="font-medium shrink-0" style="color: var(--tavern-text-secondary)">
+                      {{ st.value }}
+                    </span>
+                  </div>
+                  <div
+                    class="h-[3px] w-full rounded-full overflow-hidden"
+                    style="background: var(--tavern-bg-pill)"
+                  >
+                    <div
+                      class="h-full rounded-full"
+                      :style="{
+                        width: `${st.percent}%`,
+                        background: data.node.onActivePath
+                          ? 'var(--tavern-accent)'
+                          : 'var(--tavern-text-muted)'
+                      }"
+                    />
+                  </div>
+                </div>
+              </div>
 
-              <span
-                v-else
-                class="text-[10px]"
+              <div
+                v-if="data.node.rpgStateSnapshot?.emotion && data.compactStats.length === 0"
+                class="flex items-center gap-1.5 text-[10px]"
                 style="color: var(--tavern-text-muted)"
               >
-                {{ data.node.status === 'INTERRUPTED' ? '已中断' : '剧情节点' }}
-              </span>
+                <span
+                  class="w-1.5 h-1.5 rounded-full"
+                  :style="{ background: getEmotionMeta(data.node.rpgStateSnapshot.emotion).color }"
+                />
+                <span>{{ getEmotionMeta(data.node.rpgStateSnapshot.emotion).label }}</span>
+              </div>
             </div>
           </div>
 
           <Handle
             type="source"
             :position="sourcePosition"
-            class="!w-2.5 !h-2.5 !border-0"
-            :style="{ background: data.node.onActivePath ? '#f2be66' : 'rgba(181,169,152,0.45)' }"
+            class="!w-2 !h-2 !border-0"
+            :style="{
+              background: data.node.onActivePath ? activeEdgeColor : branchEdgeColor
+            }"
           />
         </template>
       </VueFlow>
     </div>
 
-    <!-- Bottom Selected/Active Node Action Dock -->
+    <!-- Floating Frosted-Glass Bottom Node Action Bar -->
     <div
       v-if="currentTreeNode"
-      class="px-4 py-2.5 border-t flex flex-col gap-2 shrink-0"
-      style="background: rgba(14, 11, 18, 0.72); border-color: var(--tavern-border-subtle)"
+      class="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 max-w-[calc(100%-32px)] tavern-floating-glass rounded-2xl px-4 py-2.5 flex flex-col gap-2"
+      style="box-shadow: var(--tavern-shadow)"
       data-testid="tree-active-node-dock"
     >
-      <div class="flex items-center gap-2 text-xs min-w-0">
-        <span class="font-bold shrink-0" style="color: var(--tavern-accent-bright)">
-          当前时空指针：#{{ currentTreeNode.id }}
+      <div class="flex items-center gap-2 text-[12px] min-w-0">
+        <span class="font-semibold tabular-nums shrink-0" style="color: var(--tavern-accent)">
+          #{{ currentTreeNode.id }}
         </span>
         <span
           v-if="currentTreeNode.branchLabel"
-          class="px-2 py-0.5 rounded-full tavern-badge-gold text-[10px] font-semibold shrink-0"
+          class="px-2 py-0.5 rounded-full text-[10.5px] font-medium shrink-0"
+          style="background: var(--tavern-accent-soft); color: var(--tavern-accent)"
         >
           {{ currentTreeNode.branchLabel }}
         </span>
-        <span class="text-[11px] truncate" style="color: var(--tavern-text-secondary)">
+        <span class="text-[12px] truncate" style="color: var(--tavern-text-secondary)">
           {{ currentTreeNode.summary || currentTreeNode.content }}
         </span>
       </div>
@@ -481,34 +569,38 @@ function getMiniMapNodeColor(node: Node): string {
         <el-button
           size="small"
           type="primary"
+          round
           :icon="ChatDotRound"
           data-testid="tree-dock-view-stream-btn"
           @click="emit('jump-to-stream', currentTreeNode.id)"
         >
-          回到对话流
+          回溯续聊
         </el-button>
         <el-button
           size="small"
+          round
           :icon="Share"
           :disabled="streaming"
           data-testid="tree-dock-fork-btn"
           @click="emit('fork-node', currentTreeNode)"
         >
-          从此处分叉
+          分叉
         </el-button>
         <el-button
           v-if="currentTreeNode.role === 'ASSISTANT' && currentTreeNode.parentId !== null"
           size="small"
+          round
           :icon="RefreshRight"
           :disabled="streaming"
           data-testid="tree-dock-regen-btn"
           @click="emit('regenerate-node', currentTreeNode)"
         >
-          重新生成
+          重生成
         </el-button>
         <el-button
           v-if="currentTreeNode.parentId !== null"
           size="small"
+          round
           :icon="EditPen"
           :disabled="streaming"
           data-testid="tree-dock-edit-fork-btn"
@@ -518,24 +610,26 @@ function getMiniMapNodeColor(node: Node): string {
         </el-button>
         <el-button
           size="small"
+          round
           :icon="PriceTag"
           :disabled="streaming"
           data-testid="tree-dock-label-btn"
           @click="emit('label-node', currentTreeNode)"
         >
-          命名标签
+          命名
         </el-button>
         <el-button
           v-if="currentTreeNode.parentId !== null"
           size="small"
           type="danger"
           plain
+          round
           :icon="Delete"
           :disabled="streaming"
           data-testid="tree-dock-delete-btn"
           @click="emit('delete-node', currentTreeNode)"
         >
-          删除分支
+          删除
         </el-button>
       </div>
     </div>
@@ -544,30 +638,40 @@ function getMiniMapNodeColor(node: Node): string {
 
 <style scoped>
 .tavern-flow-wrapper :deep(.vue-flow__controls) {
-  background: var(--tavern-surface-strong);
-  border: 1px solid var(--tavern-border);
-  border-radius: 10px;
+  background: var(--tavern-bg-overlay);
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  border: 1px solid var(--tavern-border-subtle);
+  border-radius: 12px;
   overflow: hidden;
-  box-shadow: var(--tavern-shadow);
+  box-shadow: var(--tavern-shadow-sm);
+  margin-bottom: 16px;
+  margin-left: 16px;
 }
 
 .tavern-flow-wrapper :deep(.vue-flow__controls-button) {
   background: transparent;
-  color: var(--tavern-text-primary);
+  color: var(--tavern-text-secondary);
   border-bottom: 1px solid var(--tavern-border-subtle);
-  fill: var(--tavern-text-primary);
+  fill: var(--tavern-text-secondary);
 }
 
 .tavern-flow-wrapper :deep(.vue-flow__controls-button:hover) {
-  background: var(--tavern-accent-soft);
+  background: var(--tavern-bg-hover);
+  color: var(--tavern-text-primary);
+  fill: var(--tavern-text-primary);
 }
 
 .tavern-flow-wrapper :deep(.vue-flow__minimap) {
-  background: var(--tavern-surface-strong);
-  border: 1px solid var(--tavern-border);
-  border-radius: 10px;
+  background: var(--tavern-bg-overlay);
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  border: 1px solid var(--tavern-border-subtle);
+  border-radius: 12px;
   overflow: hidden;
-  box-shadow: var(--tavern-shadow);
+  box-shadow: var(--tavern-shadow-sm);
+  margin-bottom: 16px;
+  margin-right: 16px;
 }
 
 .tavern-flow-wrapper :deep(.vue-flow__minimap svg) {
@@ -578,33 +682,32 @@ function getMiniMapNodeColor(node: Node): string {
   vector-effect: non-scaling-stroke;
 }
 
-.story-flow-node {
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+.tavern-flow-wrapper :deep(.star-edge-active .vue-flow__edge-path) {
+  filter: drop-shadow(0 0 6px rgba(229, 184, 105, 0.35));
 }
 
-.story-flow-node--current {
-  background: linear-gradient(155deg, rgba(217, 155, 56, 0.24), var(--tavern-surface-strong) 62%);
-  border-color: var(--tavern-accent-bright);
-  box-shadow: 0 0 0 2px rgba(242, 190, 102, 0.32), 0 12px 28px rgba(217, 155, 56, 0.26);
+.star-node {
+  background: var(--tavern-bg-elevated);
 }
 
-.story-flow-node--active {
-  background: var(--tavern-surface-strong);
-  border-color: rgba(217, 155, 56, 0.52);
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28);
-}
-
-.story-flow-node--branch {
-  background: var(--tavern-surface);
-  border-color: var(--tavern-border-subtle);
-  opacity: 0.84;
-}
-
-.story-flow-node--branch:hover,
-.story-flow-node--active:hover {
-  opacity: 1;
+.star-node--current {
   border-color: var(--tavern-accent);
-  transform: translateY(-1px);
+  box-shadow: 0 0 0 1px var(--tavern-accent), 0 10px 30px rgba(229, 184, 105, 0.14);
+}
+
+.star-node--active {
+  border-color: var(--tavern-accent-border);
+}
+
+.star-node--branch {
+  border-color: var(--tavern-border-subtle);
+  opacity: 0.78;
+}
+
+.star-node--branch:hover,
+.star-node--active:hover {
+  opacity: 1;
+  border-color: var(--tavern-border-strong);
+  background: var(--tavern-bg-hover);
 }
 </style>

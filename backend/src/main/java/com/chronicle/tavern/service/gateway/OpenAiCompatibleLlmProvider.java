@@ -376,6 +376,55 @@ public class OpenAiCompatibleLlmProvider {
         return invokeCompletion(config, messages, true, "调用上游模型联合生成草稿失败");
     }
 
+    public String generateWorldbookEntriesRaw(ModelConfig config, LlmWorldbookExpandRequest request) {
+        String wbTitle = request != null && request.worldbookTitle() != null ? request.worldbookTitle().trim() : "";
+        String wbDesc = request != null && request.worldbookDescription() != null ? request.worldbookDescription().trim() : "";
+        List<String> existingTitles = request != null && request.existingEntryTitles() != null
+                ? request.existingEntryTitles()
+                : List.of();
+        String userPromptText = request != null && request.userPrompt() != null ? request.userPrompt().trim() : "";
+
+        String systemPrompt = "你是 ChronicleTavern（编年史酒馆）的世界观设定架构师。"
+                + "请根据用户提供的一句话灵感，结合当前世界观的主题，扩写并生成 1～3 条精炼、富有画面感且适合角色扮演上下文按需注入的设定条目。\n"
+                + "必须严格输出单个合法 JSON 对象，字段结构如下：\n"
+                + "{\n"
+                + "  \"entries\": [\n"
+                + "    {\n"
+                + "      \"title\": \"设定条目标题（简明有辨识度，不超过 24 字）\",\n"
+                + "      \"content\": \"设定正文内容（约 80～260 字，自然流畅、细节具体，避免空泛套话）\",\n"
+                + "      \"triggerMode\": \"KEYWORD 或 CONSTANT\",\n"
+                + "      \"keywords\": [\"自然对话中会被提及的关键词1\", \"关键词2\", \"关键词3\"],\n"
+                + "      \"priority\": 100\n"
+                + "    }\n"
+                + "  ]\n"
+                + "}\n"
+                + "硬性约束：\n"
+                + "1. 默认优先使用 KEYWORD 模式并为其挑选 2～5 个玩家或角色在聊天中会自然说到的关键词/别名（keywords 必须非空）；仅当该条目是全局通用的世界铁律或最高总纲时才使用 CONSTANT（此时 keywords 为空数组）。\n"
+                + "2. priority 为 0～9999 的整数（常驻总纲建议 120～150，普通关键词条目建议 80～110）。\n"
+                + "3. 尽量不要与已有条目标题重复，保持风格与世界观一致。\n"
+                + "4. 仅输出合法 JSON 对象，不要附加额外说明文字。";
+
+        StringBuilder userBuilder = new StringBuilder();
+        if (!wbTitle.isEmpty()) {
+            userBuilder.append("所属世界观：").append(wbTitle).append("\n");
+        }
+        if (!wbDesc.isEmpty()) {
+            userBuilder.append("世界观简介：").append(wbDesc).append("\n");
+        }
+        if (!existingTitles.isEmpty()) {
+            userBuilder.append("已有设定标题（请避免重复）：").append(String.join("、", existingTitles)).append("\n");
+        }
+        userBuilder.append("用户的一句话扩写需求：").append(userPromptText);
+        userBuilder.append("\n请输出包含 entries 数组的结构化 JSON 对象。");
+
+        List<Map<String, String>> messages = List.of(
+                Map.of("role", "system", "content", systemPrompt),
+                Map.of("role", "user", "content", userBuilder.toString())
+        );
+
+        return invokeCompletion(config, messages, true, "调用上游模型扩写世界观设定失败");
+    }
+
     public String polishStoryReport(ModelConfig config, LlmStoryPolishRequest request) {
         String title = request != null && request.sessionTitle() != null && !request.sessionTitle().isBlank()
                 ? request.sessionTitle().trim()

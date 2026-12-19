@@ -55,19 +55,6 @@ export function updateSessionWorldbooksApi(
   )
 }
 
-export function toggleSessionWorldbookEntryApi(
-  sessionId: number,
-  entryId: number,
-  enabled: boolean
-): Promise<ChatSessionDetail> {
-  return unwrap(
-    http.patch<ApiResponse<ChatSessionDetail>>(
-      `/chat/sessions/${sessionId}/worldbooks/entries/${entryId}`,
-      { enabled }
-    )
-  )
-}
-
 export function stopChatStreamApi(
   sessionId: number,
   streamId?: string | null

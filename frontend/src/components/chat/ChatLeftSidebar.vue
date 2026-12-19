@@ -1,28 +1,24 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import {
-  ChatLineSquare,
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  Check,
   Delete,
   Edit,
   Plus,
-  Reading,
-  User
+  Reading
 } from '@element-plus/icons-vue'
 import { resolveMediaUrl } from '@/api/http'
-import type { Persona } from '@/types/api'
-import type {
-  ChatSessionDetail,
-  ChatSessionSummary,
-  MatchedWorldbookEntryInfo
-} from '@/types/chat'
+import type { ChatSessionDetail, ChatSessionSummary } from '@/types/chat'
 import type { WorldbookResponse } from '@/types/worldbook'
 
 const props = defineProps<{
   sessions: ChatSessionSummary[]
   activeDetail: ChatSessionDetail | null
-  personas: Persona[]
   allWorldbooks: WorldbookResponse[]
-  lastMatchedEntries: MatchedWorldbookEntryInfo[]
   loadingSessions?: boolean
   updatingSession?: boolean
   streaming?: boolean
@@ -33,52 +29,27 @@ const emit = defineEmits<{
   (e: 'select-session', sessionId: number): void
   (e: 'rename-session', session: ChatSessionSummary): void
   (e: 'delete-session', session: ChatSessionSummary): void
-  (e: 'change-persona', personaId: number | null): void
   (e: 'mount-worldbook', worldbookId: number): void
   (e: 'unmount-worldbook', worldbookId: number): void
-  (e: 'toggle-entry', entryId: number, enabled: boolean): void
 }>()
 
-const activeTab = ref<'sessions' | 'context'>('sessions')
-const expandedWorldbooks = ref<Record<number, boolean>>({})
-const selectedMountWbId = ref<number | null>(null)
+const router = useRouter()
+const worldbooksExpanded = ref(true)
 
-const mountedIds = computed(() =>
-  new Set((props.activeDetail?.mountedWorldbooks || []).map((wb) => wb.id))
+const mountedIds = computed(
+  () => new Set((props.activeDetail?.mountedWorldbooks || []).map((wb) => wb.id))
 )
 
-const unmountedWorldbooks = computed(() =>
-  props.allWorldbooks.filter((wb) => !mountedIds.value.has(wb.id))
+const characterDefaultWorldbookId = computed(
+  () => props.activeDetail?.character?.defaultWorldbookId ?? null
 )
 
-const matchedEntryIdSet = computed(
-  () => new Set(props.lastMatchedEntries.map((m) => m.entryId))
-)
-
-const activePersonaId = computed(() => props.activeDetail?.persona?.id ?? null)
-
-function isWbExpanded(wbId: number): boolean {
-  if (expandedWorldbooks.value[wbId] === undefined) {
-    return true
-  }
-  return expandedWorldbooks.value[wbId]
-}
-
-function toggleWbExpand(wbId: number) {
-  expandedWorldbooks.value[wbId] = !isWbExpanded(wbId)
-}
-
-function handleMountSelect(wbId: number | null) {
-  if (!wbId) return
-  emit('mount-worldbook', wbId)
-  selectedMountWbId.value = null
-}
-
-function handlePersonaChange(val: number | string | null | undefined) {
-  if (val === '' || val === null || val === undefined) {
-    emit('change-persona', null)
+function handleToggleWorldbook(wbId: number) {
+  if (!props.activeDetail || props.updatingSession || props.streaming) return
+  if (mountedIds.value.has(wbId)) {
+    emit('unmount-worldbook', wbId)
   } else {
-    emit('change-persona', Number(val))
+    emit('mount-worldbook', wbId)
   }
 }
 
@@ -94,99 +65,77 @@ function formatShortTime(raw: string | null | undefined): string {
 
 <template>
   <aside
-    class="tavern-glass rounded-2xl flex flex-col h-full min-h-0 overflow-hidden"
+    class="flex flex-col h-full min-h-0 overflow-hidden"
+    style="background: var(--tavern-bg-sidebar)"
     data-testid="chat-left-sidebar"
   >
-    <!-- Top New Session CTA + Mode Tabs -->
-    <div class="p-3.5 border-b space-y-3 shrink-0" style="border-color: var(--tavern-border-subtle)">
-      <el-button
-        type="primary"
-        class="w-full"
-        :icon="Plus"
+    <!-- Minimal 48px Top Header: Back to Scripts + New Chat Icon -->
+    <div
+      class="h-12 px-3 flex items-center justify-between gap-2 border-b shrink-0"
+      style="border-color: var(--tavern-border-subtle)"
+    >
+      <button
+        type="button"
+        class="h-8 px-2 rounded-lg border-0 bg-transparent inline-flex items-center gap-1.5 text-[13px] font-medium cursor-pointer transition-colors hover:bg-[var(--tavern-bg-hover)]"
+        style="color: var(--tavern-text-secondary)"
+        data-testid="back-to-characters-btn"
+        @click="router.push('/characters')"
+      >
+        <el-icon :size="14"><ArrowLeft /></el-icon>
+        <span>剧本库</span>
+      </button>
+
+      <button
+        type="button"
+        class="w-8 h-8 rounded-lg border-0 flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--tavern-bg-hover)]"
+        style="background: var(--tavern-bg-elevated); color: var(--tavern-accent)"
+        title="开启新对话"
         data-testid="open-new-session-btn"
         @click="emit('create-new')"
       >
-        开启新对话
-      </el-button>
-
-      <div
-        class="grid grid-cols-2 p-1 rounded-xl gap-1"
-        style="background: rgba(0, 0, 0, 0.22); border: 1px solid var(--tavern-border-subtle)"
-      >
-        <button
-          type="button"
-          class="py-1.5 px-2 rounded-lg text-xs font-semibold border-0 cursor-pointer transition-all flex items-center justify-center gap-1.5"
-          :style="
-            activeTab === 'sessions'
-              ? { background: 'var(--tavern-accent-soft)', color: 'var(--tavern-accent-bright)' }
-              : { background: 'transparent', color: 'var(--tavern-text-secondary)' }
-          "
-          data-testid="left-tab-sessions"
-          @click="activeTab = 'sessions'"
-        >
-          <el-icon :size="13"><ChatLineSquare /></el-icon>
-          <span>会话 ({{ sessions.length }})</span>
-        </button>
-        <button
-          type="button"
-          class="py-1.5 px-2 rounded-lg text-xs font-semibold border-0 cursor-pointer transition-all flex items-center justify-center gap-1.5"
-          :style="
-            activeTab === 'context'
-              ? { background: 'var(--tavern-accent-soft)', color: 'var(--tavern-accent-bright)' }
-              : { background: 'transparent', color: 'var(--tavern-text-secondary)' }
-          "
-          data-testid="left-tab-context"
-          @click="activeTab = 'context'"
-        >
-          <el-icon :size="13"><Reading /></el-icon>
-          <span>人设与世界书</span>
-        </button>
-      </div>
+        <el-icon :size="15"><Plus /></el-icon>
+      </button>
     </div>
 
-    <!-- Tab 1: Sessions List -->
-    <div
-      v-if="activeTab === 'sessions'"
-      class="flex-1 overflow-y-auto p-2.5 space-y-2 min-h-0"
-    >
-      <div v-if="loadingSessions" class="py-8 text-center text-xs" style="color: var(--tavern-text-muted)">
-        正在加载酒馆会话...
+    <!-- Upper Area: Compact Historical Sessions List -->
+    <div class="flex-1 overflow-y-auto overscroll-contain px-2 py-2.5 space-y-0.5 min-h-0">
+      <div
+        v-if="loadingSessions"
+        class="py-8 text-center text-xs"
+        style="color: var(--tavern-text-muted)"
+      >
+        正在加载对话记录...
       </div>
 
       <div
         v-else-if="sessions.length === 0"
-        class="py-10 px-4 text-center space-y-2"
+        class="py-10 px-4 text-center space-y-1.5"
       >
-        <div class="text-sm font-medium" style="color: var(--tavern-text-secondary)">
-          还没有正在进行的对话
+        <div class="text-[13px] font-medium" style="color: var(--tavern-text-secondary)">
+          暂无历史对话
         </div>
-        <p class="text-xs m-0" style="color: var(--tavern-text-muted)">
-          点击上方「开启新对话」，挑选角色与玩家人设开始冒险。
+        <p class="text-[11.5px] m-0 leading-relaxed" style="color: var(--tavern-text-muted)">
+          点击右上角 + 挑选剧本开始新故事
         </p>
       </div>
 
       <div
         v-for="item in sessions"
         :key="item.id"
-        class="group rounded-xl p-2.5 border cursor-pointer transition-all"
+        class="group rounded-xl px-2.5 py-2 cursor-pointer transition-colors"
         :style="
           activeDetail?.session.id === item.id
-            ? {
-                background: 'var(--tavern-accent-soft)',
-                borderColor: 'var(--tavern-accent)'
-              }
-            : {
-                background: 'var(--tavern-surface)',
-                borderColor: 'var(--tavern-border-subtle)'
-              }
+            ? { background: 'var(--tavern-bg-hover)' }
+            : { background: 'transparent' }
         "
+        :class="activeDetail?.session.id === item.id ? '' : 'hover:bg-[var(--tavern-bg-elevated)]'"
         :data-testid="`session-item-${item.id}`"
         @click="emit('select-session', item.id)"
       >
-        <div class="flex items-start gap-2.5">
+        <div class="flex items-center gap-2.5">
           <div
-            class="w-9 h-9 rounded-lg overflow-hidden shrink-0 flex items-center justify-center border"
-            style="border-color: var(--tavern-border); background: var(--tavern-accent-soft)"
+            class="w-8 h-8 rounded-lg overflow-hidden shrink-0 flex items-center justify-center border"
+            style="border-color: var(--tavern-border-subtle); background: var(--tavern-bg-elevated)"
           >
             <img
               v-if="item.characterAvatarUrl"
@@ -194,7 +143,7 @@ function formatShortTime(raw: string | null | undefined): string {
               :alt="item.characterName"
               class="w-full h-full object-cover"
             />
-            <span v-else class="text-xs font-bold" style="color: var(--tavern-accent-bright)">
+            <span v-else class="text-xs font-semibold" style="color: var(--tavern-accent)">
               {{ item.characterName.slice(0, 1) }}
             </span>
           </div>
@@ -202,267 +151,175 @@ function formatShortTime(raw: string | null | undefined): string {
           <div class="min-w-0 flex-1">
             <div class="flex items-center justify-between gap-1">
               <div
-                class="text-xs font-bold truncate"
+                class="text-[13px] truncate leading-snug"
+                :class="activeDetail?.session.id === item.id ? 'font-semibold' : 'font-medium'"
                 style="color: var(--tavern-text-primary)"
               >
                 {{ item.title }}
               </div>
-              <div class="flex items-center gap-0.5 opacity-80 group-hover:opacity-100 shrink-0">
+
+              <div
+                class="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity shrink-0"
+                @click.stop
+              >
                 <button
                   type="button"
-                  class="p-1 rounded bg-transparent border-0 cursor-pointer hover:bg-white/10"
+                  class="w-6 h-6 rounded-md bg-transparent border-0 flex items-center justify-center cursor-pointer hover:bg-[var(--tavern-bg-pill)]"
                   style="color: var(--tavern-text-secondary)"
                   title="重命名会话"
-                  @click.stop="emit('rename-session', item)"
+                  @click="emit('rename-session', item)"
                 >
-                  <el-icon :size="12"><Edit /></el-icon>
+                  <el-icon :size="11"><Edit /></el-icon>
                 </button>
                 <button
                   type="button"
-                  class="p-1 rounded bg-transparent border-0 cursor-pointer hover:bg-red-500/20"
-                  style="color: var(--tavern-text-secondary)"
+                  class="w-6 h-6 rounded-md bg-transparent border-0 flex items-center justify-center cursor-pointer hover:bg-[var(--tavern-negative-soft)]"
+                  style="color: var(--tavern-text-muted)"
                   title="删除会话"
-                  @click.stop="emit('delete-session', item)"
+                  @click="emit('delete-session', item)"
                 >
-                  <el-icon :size="12"><Delete /></el-icon>
+                  <el-icon :size="11"><Delete /></el-icon>
                 </button>
               </div>
             </div>
 
-            <div class="flex items-center gap-1.5 mt-0.5 text-[11px]" style="color: var(--tavern-text-muted)">
-              <span class="truncate">{{ item.characterName }}</span>
-              <span>·</span>
-              <span>{{ item.messageCount }} 条</span>
-              <span
-                v-if="item.lastMessageStatus === 'INTERRUPTED'"
-                class="px-1 rounded text-[10px]"
-                style="background: rgba(245, 158, 11, 0.18); color: #fbbf24"
-              >
-                已中断
-              </span>
-            </div>
-
-            <p
-              v-if="item.lastMessagePreview"
-              class="text-[11px] m-0 mt-1 line-clamp-1"
-              style="color: var(--tavern-text-secondary)"
+            <div
+              class="flex items-center justify-between gap-1.5 mt-0.5 text-[11px]"
+              style="color: var(--tavern-text-muted)"
             >
-              {{ item.lastMessagePreview }}
-            </p>
-
-            <div class="flex items-center justify-between mt-1 text-[10px]" style="color: var(--tavern-text-muted)">
-              <span class="truncate">{{ item.modelConfigName || item.modelName || '默认模型' }}</span>
-              <span class="shrink-0">{{ formatShortTime(item.updatedAt) }}</span>
+              <span class="truncate">{{ item.characterName }}</span>
+              <span class="shrink-0 tabular-nums text-[10.5px]">
+                {{ formatShortTime(item.updatedAt) }}
+              </span>
             </div>
           </div>
         </div>
       </div>
     </div>
 
-    <!-- Tab 2: Live Model, Persona & Worldbook Controls -->
+    <!-- Lower Area: Collapsible Lightweight Mounted Worldbooks Checklist -->
     <div
-      v-else
-      class="flex-1 overflow-y-auto p-3.5 space-y-4 min-h-0"
+      class="border-t shrink-0 flex flex-col"
+      style="border-color: var(--tavern-border-subtle)"
+      data-testid="left-worldbooks-section"
     >
-      <div
-        v-if="!activeDetail"
-        class="py-10 text-center text-xs"
-        style="color: var(--tavern-text-muted)"
+      <button
+        type="button"
+        class="w-full px-3.5 py-2.5 border-0 bg-transparent flex items-center justify-between gap-2 cursor-pointer transition-colors hover:bg-[var(--tavern-bg-hover)] text-left"
+        data-testid="toggle-worldbooks-drawer-btn"
+        @click="worldbooksExpanded = !worldbooksExpanded"
       >
-        请先选择或创建一个对话会话，即可在此切换玩家人设与挂载世界书。
-      </div>
-
-      <template v-else>
-        <!-- Hot-swap Persona -->
-        <div class="space-y-1.5">
-          <div class="flex items-center gap-1.5 text-xs font-bold" style="color: var(--tavern-text-primary)">
-            <el-icon :size="14" style="color: var(--tavern-accent-bright)"><User /></el-icon>
-            <span>玩家人设热切换</span>
-          </div>
-          <el-select
-            :model-value="activePersonaId"
-            :disabled="updatingSession || streaming"
-            size="small"
-            clearable
-            class="w-full"
-            placeholder="未绑定（使用账号昵称）"
-            data-testid="hotswap-persona-select"
-            @change="handlePersonaChange"
-          >
-            <el-option
-              v-for="persona in personas"
-              :key="persona.id"
-              :label="persona.isDefault ? `${persona.name}（默认）` : persona.name"
-              :value="persona.id"
-            />
-          </el-select>
-          <p
-            v-if="activeDetail.persona?.description"
-            class="text-[11px] m-0 line-clamp-2"
+        <div class="flex items-center gap-2 min-w-0">
+          <el-icon :size="13" style="color: var(--tavern-accent)">
+            <Reading />
+          </el-icon>
+          <span
+            class="text-[12px] font-semibold truncate"
             style="color: var(--tavern-text-secondary)"
           >
-            {{ activeDetail.persona.description }}
-          </p>
+            挂载世界观
+          </span>
+          <span
+            v-if="activeDetail && activeDetail.mountedWorldbooks.length > 0"
+            class="text-[11px] font-semibold tabular-nums"
+            style="color: var(--tavern-accent)"
+          >
+            {{ activeDetail.mountedWorldbooks.length }}
+          </span>
         </div>
 
-        <!-- Worldbooks Dynamic Mount & Entry Switches -->
-        <div class="space-y-2.5 pt-3 border-t" style="border-color: var(--tavern-border-subtle)">
-          <div class="flex items-center justify-between">
-            <div class="flex items-center gap-1.5 text-xs font-bold" style="color: var(--tavern-text-primary)">
-              <el-icon :size="14" style="color: var(--tavern-accent-bright)"><Reading /></el-icon>
-              <span>已挂载世界书 ({{ activeDetail.mountedWorldbooks.length }})</span>
-            </div>
-          </div>
+        <el-icon :size="12" style="color: var(--tavern-text-muted)">
+          <ArrowDown v-if="worldbooksExpanded" />
+          <ArrowRight v-else />
+        </el-icon>
+      </button>
 
-          <!-- Mount Extra Worldbook -->
-          <el-select
-            v-model="selectedMountWbId"
-            size="small"
-            class="w-full"
-            :disabled="updatingSession || streaming || unmountedWorldbooks.length === 0"
-            :placeholder="
-              unmountedWorldbooks.length > 0 ? '+ 临时挂载其他世界书...' : '已挂载全部可用世界书'
+      <div
+        v-if="worldbooksExpanded"
+        class="px-2 pb-2.5 max-h-52 overflow-y-auto overscroll-contain space-y-0.5"
+      >
+        <div
+          v-if="!activeDetail"
+          class="px-2 py-2.5 text-[11.5px]"
+          style="color: var(--tavern-text-muted)"
+        >
+          选择会话后可在此勾选世界观
+        </div>
+
+        <div
+          v-else-if="allWorldbooks.length === 0"
+          class="px-2 py-2.5 flex items-center justify-between gap-2 text-[11.5px]"
+          style="color: var(--tavern-text-muted)"
+        >
+          <span>暂无世界观</span>
+          <button
+            type="button"
+            class="bg-transparent border-0 p-0 text-[11.5px] font-medium cursor-pointer"
+            style="color: var(--tavern-accent)"
+            @click="router.push('/worldbooks')"
+          >
+            去创建
+          </button>
+        </div>
+
+        <button
+          v-for="wb in allWorldbooks"
+          v-else
+          :key="wb.id"
+          type="button"
+          class="w-full px-2.5 py-2 rounded-lg border-0 bg-transparent flex items-center gap-2.5 text-left cursor-pointer transition-colors hover:bg-[var(--tavern-bg-hover)] disabled:opacity-45 disabled:cursor-not-allowed"
+          :disabled="updatingSession || streaming"
+          :data-testid="`worldbook-mount-toggle-${wb.id}`"
+          @click="handleToggleWorldbook(wb.id)"
+        >
+          <span
+            class="w-4 h-4 rounded-[5px] flex items-center justify-center shrink-0 transition-colors"
+            :style="
+              mountedIds.has(wb.id)
+                ? {
+                    background: 'var(--tavern-accent)',
+                    color: 'var(--tavern-accent-ink)'
+                  }
+                : {
+                    background: 'transparent',
+                    border: '1.5px solid var(--tavern-border-strong)'
+                  }
             "
-            data-testid="mount-worldbook-select"
-            @change="handleMountSelect"
           >
-            <el-option
-              v-for="wb in unmountedWorldbooks"
-              :key="wb.id"
-              :label="`${wb.title}（${wb.entryCount} 条）`"
-              :value="wb.id"
-            />
-          </el-select>
+            <el-icon v-if="mountedIds.has(wb.id)" :size="11"><Check /></el-icon>
+          </span>
 
-          <div
-            v-if="activeDetail.mountedWorldbooks.length === 0"
-            class="rounded-xl p-3 text-center text-[11px]"
-            style="background: rgba(0, 0, 0, 0.16); color: var(--tavern-text-muted)"
-          >
-            当前会话未挂载世界书。可从上方下拉框随时挂载，或前往「世界书管理」创建设定集。
-          </div>
-
-          <div
-            v-for="wb in activeDetail.mountedWorldbooks"
-            :key="wb.id"
-            class="rounded-xl border overflow-hidden"
-            style="background: var(--tavern-surface); border-color: var(--tavern-border-subtle)"
-            :data-testid="`mounted-worldbook-${wb.id}`"
-          >
-            <div
-              class="px-2.5 py-2 flex items-center justify-between gap-2 cursor-pointer"
-              style="background: rgba(0, 0, 0, 0.14)"
-              @click="toggleWbExpand(wb.id)"
-            >
-              <div class="min-w-0 flex-1">
-                <div class="flex items-center gap-1.5">
-                  <span class="text-xs font-semibold truncate" style="color: var(--tavern-text-primary)">
-                    {{ wb.title }}
-                  </span>
-                  <span
-                    v-if="wb.isCharacterDefault"
-                    class="text-[10px] px-1.5 py-0.2 rounded tavern-badge-gold shrink-0"
-                  >
-                    默认
-                  </span>
-                </div>
-                <div class="text-[10px] mt-0.5" style="color: var(--tavern-text-muted)">
-                  启用 {{ wb.enabledEntryCount }} / {{ wb.entryCount }} 条词条
-                </div>
-              </div>
-
-              <el-button
-                size="small"
-                text
-                type="danger"
-                :disabled="updatingSession || streaming"
-                @click.stop="emit('unmount-worldbook', wb.id)"
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-1.5">
+              <span
+                class="text-[12.5px] truncate"
+                :class="mountedIds.has(wb.id) ? 'font-medium' : 'font-normal'"
+                :style="{
+                  color: mountedIds.has(wb.id)
+                    ? 'var(--tavern-text-primary)'
+                    : 'var(--tavern-text-secondary)'
+                }"
               >
-                卸载
-              </el-button>
-            </div>
-
-            <div
-              v-if="isWbExpanded(wb.id)"
-              class="p-2 space-y-1.5 border-t"
-              style="border-color: var(--tavern-border-subtle)"
-            >
-              <div
-                v-if="wb.entries.length === 0"
-                class="text-[11px] py-1.5 text-center"
-                style="color: var(--tavern-text-muted)"
+                {{ wb.title }}
+              </span>
+              <span
+                v-if="characterDefaultWorldbookId === wb.id"
+                class="text-[10px] shrink-0"
+                style="color: var(--tavern-accent)"
               >
-                该世界书暂无词条
-              </div>
-
-              <div
-                v-for="entry in wb.entries"
-                :key="entry.id"
-                class="rounded-lg px-2 py-1.5 flex items-start justify-between gap-2 transition-colors"
-                :style="
-                  matchedEntryIdSet.has(entry.id)
-                    ? {
-                        background: 'var(--tavern-accent-soft)',
-                        border: '1px solid var(--tavern-border)'
-                      }
-                    : {
-                        background: 'rgba(0, 0, 0, 0.12)',
-                        border: '1px solid transparent'
-                      }
-                "
-                :data-testid="`session-wb-entry-${entry.id}`"
-              >
-                <div class="min-w-0 flex-1">
-                  <div class="flex items-center gap-1 flex-wrap">
-                    <span
-                      class="text-[11px] font-medium truncate"
-                      :style="{
-                        color: entry.effectiveEnabled
-                          ? 'var(--tavern-text-primary)'
-                          : 'var(--tavern-text-muted)'
-                      }"
-                    >
-                      {{ entry.title }}
-                    </span>
-                    <span
-                      class="text-[9px] px-1 rounded"
-                      :class="
-                        entry.triggerMode === 'CONSTANT'
-                          ? 'tavern-badge-gold'
-                          : 'tavern-badge-keyword'
-                      "
-                    >
-                      {{ entry.triggerMode === 'CONSTANT' ? '常驻' : '关键词' }}
-                    </span>
-                    <span
-                      v-if="matchedEntryIdSet.has(entry.id)"
-                      class="text-[9px] px-1 rounded font-semibold"
-                      style="background: rgba(16, 185, 129, 0.18); color: #34d399"
-                    >
-                      命中
-                    </span>
-                  </div>
-                  <div
-                    v-if="entry.triggerMode === 'KEYWORD' && entry.keywords.length > 0"
-                    class="text-[10px] truncate mt-0.5"
-                    style="color: var(--tavern-text-muted)"
-                    :title="entry.keywords.join(' / ')"
-                  >
-                    词：{{ entry.keywords.join(' · ') }}
-                  </div>
-                </div>
-
-                <el-switch
-                  :model-value="entry.effectiveEnabled"
-                  size="small"
-                  :disabled="updatingSession || streaming"
-                  @change="(val: string | number | boolean) => emit('toggle-entry', entry.id, Boolean(val))"
-                />
-              </div>
+                默认
+              </span>
             </div>
           </div>
-        </div>
-      </template>
+
+          <span
+            class="text-[11px] tabular-nums shrink-0"
+            style="color: var(--tavern-text-muted)"
+          >
+            {{ wb.entryCount }}
+          </span>
+        </button>
+      </div>
     </div>
   </aside>
 </template>

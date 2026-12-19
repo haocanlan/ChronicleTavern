@@ -118,11 +118,8 @@ function formatDelta(val: number): string {
 
 <template>
   <aside
-    class="rounded-2xl border flex flex-col h-full min-h-0 overflow-hidden"
-    style="
-      background: var(--tavern-bg-inspector);
-      border-color: var(--tavern-border-subtle);
-    "
+    class="flex flex-col h-full min-h-0 overflow-hidden"
+    style="background: var(--tavern-bg-inspector)"
     data-testid="chat-right-sidebar"
   >
     <!-- Empty Inspector Placeholder -->

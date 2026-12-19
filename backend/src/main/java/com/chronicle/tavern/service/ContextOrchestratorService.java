@@ -258,7 +258,7 @@ public class ContextOrchestratorService {
                 continue;
             }
             for (SessionWorldbookEntryResponse entry : wb.entries()) {
-                if (entry == null || !entry.effectiveEnabled()) {
+                if (entry == null || !entry.enabled()) {
                     continue;
                 }
                 if (entry.id() != null && !seenEntryIds.add(entry.id())) {

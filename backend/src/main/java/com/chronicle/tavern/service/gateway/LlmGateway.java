@@ -22,5 +22,7 @@ public interface LlmGateway {
 
     String generateWorkshopDraftRaw(ModelConfig config, LlmWorkshopFullDraftRequest request);
 
+    String generateWorldbookEntriesRaw(ModelConfig config, LlmWorldbookExpandRequest request);
+
     String polishStoryReport(ModelConfig config, LlmStoryPolishRequest request);
 }

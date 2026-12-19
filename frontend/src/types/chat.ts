@@ -7,7 +7,6 @@ export type ChatMessageStatus = 'COMPLETED' | 'INTERRUPTED' | 'ERROR'
 
 export interface SessionWorldbookBindings {
   mountedWorldbookIds: number[]
-  entryOverrides: Record<string, boolean>
 }
 
 export interface SessionWorldbookEntry {
@@ -18,9 +17,7 @@ export interface SessionWorldbookEntry {
   keywords: string[]
   content: string
   priority: number
-  defaultEnabled: boolean
-  effectiveEnabled: boolean
-  overridden: boolean
+  enabled: boolean
 }
 
 export interface SessionWorldbook {
@@ -222,7 +219,6 @@ export interface UpdateChatSessionPayload {
 
 export interface UpdateSessionWorldbooksPayload {
   mountedWorldbookIds?: number[]
-  entryOverrides?: Record<number, boolean>
 }
 
 export interface SendChatMessagePayload {

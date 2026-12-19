@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { Plus } from '@element-plus/icons-vue'
 import { createWorldbookApi, updateWorldbookApi } from '@/api/worldbook'
 import type { WorldbookDetailResponse, WorldbookResponse } from '@/types/worldbook'
 
@@ -16,29 +15,23 @@ const emit = defineEmits<{
 }>()
 
 const saving = ref(false)
-const newTagInput = ref('')
 
 const form = reactive<{
   title: string
   description: string
-  tags: string[]
 }>({
   title: '',
-  description: '',
-  tags: []
+  description: ''
 })
 
 function hydrateForm(wb: WorldbookResponse | null) {
-  newTagInput.value = ''
   if (!wb) {
     form.title = ''
     form.description = ''
-    form.tags = []
     return
   }
   form.title = wb.title || ''
   form.description = wb.description || ''
-  form.tags = [...(wb.tags || [])]
 }
 
 watch(
@@ -51,31 +44,10 @@ watch(
   { immediate: true }
 )
 
-function addTag() {
-  const parts = newTagInput.value
-    .split(/[,，\n]/)
-    .map((s) => s.trim())
-    .filter(Boolean)
-  for (const part of parts) {
-    if (!form.tags.includes(part)) {
-      form.tags.push(part)
-    }
-  }
-  newTagInput.value = ''
-}
-
-function removeTag(index: number) {
-  form.tags.splice(index, 1)
-}
-
 async function handleSave() {
   if (!form.title.trim()) {
-    ElMessage.warning('请输入世界书标题')
+    ElMessage.warning('请输入世界观名称')
     return
-  }
-
-  if (newTagInput.value.trim()) {
-    addTag()
   }
 
   saving.value = true
@@ -83,17 +55,17 @@ async function handleSave() {
     const payload = {
       title: form.title.trim(),
       description: form.description.trim() || null,
-      tags: Array.from(new Set(form.tags.map((t) => t.trim()).filter(Boolean)))
+      tags: props.worldbook?.tags ?? []
     }
     const saved = props.worldbook
       ? await updateWorldbookApi(props.worldbook.id, payload)
       : await createWorldbookApi(payload)
 
-    ElMessage.success(props.worldbook ? '世界书已更新' : '世界书已创建')
+    ElMessage.success(props.worldbook ? '世界观已更新' : '世界观已创建')
     emit('saved', saved)
     emit('update:visible', false)
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '保存世界书失败')
+    ElMessage.error(err instanceof Error ? err.message : '保存世界观失败')
   } finally {
     saving.value = false
   }
@@ -103,70 +75,51 @@ async function handleSave() {
 <template>
   <el-dialog
     :model-value="visible"
-    :title="worldbook ? `编辑世界书 · ${worldbook.title}` : '新建世界书'"
-    width="580px"
+    :title="worldbook ? '编辑世界观' : '新建世界观'"
+    width="520px"
     style="max-width: 94vw"
     destroy-on-close
     @update:model-value="(val: boolean) => emit('update:visible', val)"
   >
     <div class="space-y-4 py-1">
       <div>
-        <div class="text-xs font-semibold mb-1.5" style="color: var(--tavern-text-secondary)">
-          世界书标题 <span class="text-amber-400">*</span>
+        <div class="text-xs font-medium mb-1.5" style="color: var(--tavern-text-secondary)">
+          世界观标题 <span style="color: var(--tavern-accent)">*</span>
         </div>
         <el-input
           v-model="form.title"
           maxlength="128"
-          show-word-limit
           placeholder="例如：银月帝国编年史、霓虹雨城档案"
+          data-testid="worldbook-title-input"
+          @keyup.enter="handleSave"
         />
       </div>
 
       <div>
-        <div class="text-xs font-semibold mb-1.5" style="color: var(--tavern-text-secondary)">
-          世界观简介
+        <div class="text-xs font-medium mb-1.5" style="color: var(--tavern-text-secondary)">
+          一句话简介
         </div>
         <el-input
           v-model="form.description"
           type="textarea"
-          :rows="4"
+          :rows="3"
           maxlength="2000"
-          show-word-limit
-          placeholder="简述这本世界书涵盖的时代背景、核心势力或使用场景..."
+          placeholder="简要概括这本世界观的时代背景、核心基调或适用故事..."
+          data-testid="worldbook-desc-input"
         />
-      </div>
-
-      <div>
-        <div class="text-xs font-semibold mb-1.5" style="color: var(--tavern-text-secondary)">
-          题材标签
-        </div>
-        <div class="flex items-center gap-2">
-          <el-input
-            v-model="newTagInput"
-            placeholder="输入标签后回车添加（支持逗号分隔），如 奇幻, 魔法, 跑团"
-            @keyup.enter="addTag"
-          />
-          <el-button :icon="Plus" plain @click="addTag">添加</el-button>
-        </div>
-        <div v-if="form.tags.length > 0" class="flex flex-wrap gap-1.5 mt-2.5">
-          <el-tag
-            v-for="(tag, idx) in form.tags"
-            :key="`${tag}-${idx}`"
-            closable
-            effect="dark"
-            @close="removeTag(idx)"
-          >
-            {{ tag }}
-          </el-tag>
-        </div>
       </div>
     </div>
 
     <template #footer>
       <div class="flex items-center justify-end gap-2">
         <el-button @click="emit('update:visible', false)">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="handleSave">
-          {{ worldbook ? '保存修改' : '创建世界书' }}
+        <el-button
+          type="primary"
+          :loading="saving"
+          data-testid="worldbook-save-btn"
+          @click="handleSave"
+        >
+          {{ worldbook ? '保存' : '创建世界观' }}
         </el-button>
       </div>
     </template>

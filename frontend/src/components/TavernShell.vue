@@ -428,9 +428,9 @@ function handleLogout() {
     <main
       :class="
         route.meta.fullBleed
-          ? 'flex-1 min-w-0 min-h-0 p-3 lg:p-4 w-full overflow-hidden flex flex-col'
+          ? 'flex-1 min-w-0 min-h-0 p-0 w-full overflow-hidden flex flex-col'
           : route.meta.fixedViewport
-            ? 'flex-1 min-w-0 px-5 py-5 lg:px-8 lg:py-6 w-full flex flex-col lg:min-h-0 lg:overflow-hidden'
+            ? 'flex-1 min-w-0 p-0 w-full flex flex-col lg:min-h-0 lg:overflow-hidden'
             : 'flex-1 min-w-0 px-5 py-6 lg:px-10 lg:py-8 w-full'
       "
     >

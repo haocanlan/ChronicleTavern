@@ -88,6 +88,16 @@ public class WorldbookController {
         return ApiResponse.ok("词条已创建", worldbookService.createEntry(worldbookId, userId, request));
     }
 
+    @PostMapping("/{worldbookId}/entries/generate")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ApiResponse<GenerateWorldbookEntriesResponse> generateEntries(
+            @PathVariable Long worldbookId,
+            @Valid @RequestBody GenerateWorldbookEntriesRequest request
+    ) {
+        Long userId = CurrentUserContext.requireUserId();
+        return ApiResponse.ok("已由 AI 扩写并添加世界观设定", worldbookService.generateEntriesByPrompt(worldbookId, userId, request));
+    }
+
     @PutMapping("/{worldbookId}/entries/{entryId}")
     public ApiResponse<WorldbookEntryResponse> updateEntry(
             @PathVariable Long worldbookId,

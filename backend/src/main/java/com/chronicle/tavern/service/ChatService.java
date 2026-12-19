@@ -159,7 +159,7 @@ public class ChatService {
         UserPersona persona = resolvePersonaForCreate(currentUserId, request.getUserPersonaId(), request.getUseDefaultPersona());
 
         List<Long> mountedWorldbookIds = resolveInitialMountedWorldbooks(currentUserId, character, request.getMountedWorldbookIds());
-        SessionWorldbookBindings bindings = new SessionWorldbookBindings(mountedWorldbookIds, new LinkedHashMap<>());
+        SessionWorldbookBindings bindings = new SessionWorldbookBindings(mountedWorldbookIds);
 
         String title = (request.getTitle() != null && !request.getTitle().isBlank())
                 ? request.getTitle().trim()
@@ -257,64 +257,15 @@ public class ChatService {
         SessionWorldbookBindings currentBindings = parseBindings(session.getWorldbookBindingsJson());
 
         List<Long> newMountedIds = currentBindings.getMountedWorldbookIds();
-        if (request.getMountedWorldbookIds() != null) {
+        if (request != null && request.getMountedWorldbookIds() != null) {
             newMountedIds = validateAndDedupeOwnedWorldbookIds(request.getMountedWorldbookIds(), currentUserId);
         }
 
-        Map<Long, Boolean> newOverrides = new LinkedHashMap<>(currentBindings.getEntryOverrides());
-        if (request.getEntryOverrides() != null) {
-            newOverrides = new LinkedHashMap<>();
-            if (!request.getEntryOverrides().isEmpty()) {
-                validateOwnedEntryIds(request.getEntryOverrides().keySet(), currentUserId);
-                for (Map.Entry<Long, Boolean> entry : request.getEntryOverrides().entrySet()) {
-                    if (entry.getKey() != null && entry.getValue() != null) {
-                        newOverrides.put(entry.getKey(), entry.getValue());
-                    }
-                }
-            }
-        }
-
-        SessionWorldbookBindings updatedBindings = new SessionWorldbookBindings(newMountedIds, newOverrides);
+        SessionWorldbookBindings updatedBindings = new SessionWorldbookBindings(newMountedIds);
         chatSessionMapper.update(null, new LambdaUpdateWrapper<ChatSession>()
                 .eq(ChatSession::getId, sessionId)
                 .eq(ChatSession::getUserId, currentUserId)
                 .set(ChatSession::getWorldbookBindingsJson, writeJson(updatedBindings))
-                .set(ChatSession::getUpdatedAt, LocalDateTime.now()));
-
-        ChatSession updated = chatSessionMapper.selectById(sessionId);
-        return buildSessionDetail(updated, currentUserId);
-    }
-
-    @Transactional
-    public ChatSessionDetailResponse toggleSessionWorldbookEntry(
-            Long sessionId,
-            Long entryId,
-            Long currentUserId,
-            boolean enabled
-    ) {
-        ChatSession session = requireOwnedSession(sessionId, currentUserId, "无权修改他人的会话词条开关");
-        WorldbookEntry entry = worldbookEntryMapper.selectById(entryId);
-        if (entry == null) {
-            throw BusinessException.notFound("世界书词条不存在");
-        }
-        Worldbook wb = worldbookMapper.selectById(entry.getWorldbookId());
-        if (wb == null) {
-            throw BusinessException.notFound("世界书不存在");
-        }
-        if (!wb.getUserId().equals(currentUserId)) {
-            throw BusinessException.forbidden("无权操作他人的世界书词条");
-        }
-
-        SessionWorldbookBindings bindings = parseBindings(session.getWorldbookBindingsJson());
-        if (!bindings.getMountedWorldbookIds().contains(wb.getId())) {
-            throw BusinessException.badRequest("该词条所属世界书尚未挂载到当前会话");
-        }
-
-        bindings.getEntryOverrides().put(entryId, enabled);
-        chatSessionMapper.update(null, new LambdaUpdateWrapper<ChatSession>()
-                .eq(ChatSession::getId, sessionId)
-                .eq(ChatSession::getUserId, currentUserId)
-                .set(ChatSession::getWorldbookBindingsJson, writeJson(bindings))
                 .set(ChatSession::getUpdatedAt, LocalDateTime.now()));
 
         ChatSession updated = chatSessionMapper.selectById(sessionId);
@@ -1374,7 +1325,6 @@ public class ChatService {
         Map<Long, List<WorldbookEntry>> entriesByWb = allEntries.stream()
                 .collect(Collectors.groupingBy(WorldbookEntry::getWorldbookId));
 
-        Map<Long, Boolean> overrides = bindings.getEntryOverrides();
         List<SessionWorldbookResponse> result = new ArrayList<>(validIds.size());
         for (Long wbId : validIds) {
             Worldbook wb = wbMap.get(wbId);
@@ -1382,10 +1332,8 @@ public class ChatService {
             List<SessionWorldbookEntryResponse> entryResps = new ArrayList<>(entries.size());
             int enabledCount = 0;
             for (WorldbookEntry entry : entries) {
-                boolean defaultEnabled = Boolean.TRUE.equals(entry.getEnabled());
-                boolean overridden = overrides.containsKey(entry.getId());
-                boolean effectiveEnabled = overridden ? Boolean.TRUE.equals(overrides.get(entry.getId())) : defaultEnabled;
-                if (effectiveEnabled) {
+                boolean enabled = Boolean.TRUE.equals(entry.getEnabled());
+                if (enabled) {
                     enabledCount++;
                 }
                 entryResps.add(new SessionWorldbookEntryResponse(
@@ -1396,9 +1344,7 @@ public class ChatService {
                         readStringList(entry.getKeywordsJson()),
                         entry.getContent(),
                         entry.getPriority() != null ? entry.getPriority() : 100,
-                        defaultEnabled,
-                        effectiveEnabled,
-                        overridden
+                        enabled
                 ));
             }
             result.add(new SessionWorldbookResponse(
@@ -1888,34 +1834,6 @@ public class ChatService {
             }
         }
         return new ArrayList<>(deduped);
-    }
-
-    private void validateOwnedEntryIds(Set<Long> entryIds, Long currentUserId) {
-        if (entryIds == null || entryIds.isEmpty()) {
-            return;
-        }
-        List<Long> ids = entryIds.stream().filter(Objects::nonNull).toList();
-        if (ids.isEmpty()) {
-            return;
-        }
-        List<WorldbookEntry> entries = worldbookEntryMapper.selectBatchIds(ids);
-        Map<Long, WorldbookEntry> entryMap = entries.stream()
-                .collect(Collectors.toMap(WorldbookEntry::getId, e -> e));
-        Set<Long> wbIds = entries.stream().map(WorldbookEntry::getWorldbookId).collect(Collectors.toSet());
-        Map<Long, Worldbook> wbMap = wbIds.isEmpty() ? Collections.emptyMap()
-                : worldbookMapper.selectBatchIds(wbIds).stream()
-                .collect(Collectors.toMap(Worldbook::getId, w -> w));
-
-        for (Long id : ids) {
-            WorldbookEntry entry = entryMap.get(id);
-            if (entry == null) {
-                throw BusinessException.notFound("世界书词条不存在（ID=" + id + "）");
-            }
-            Worldbook wb = wbMap.get(entry.getWorldbookId());
-            if (wb == null || !wb.getUserId().equals(currentUserId)) {
-                throw BusinessException.forbidden("无权修改他人的世界书词条开关");
-            }
-        }
     }
 
     private int resolveEffectivePromptBudget(Integer requestedBudget) {

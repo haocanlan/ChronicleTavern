@@ -35,14 +35,15 @@ const renderedHtml = computed(() => {
 
 <style scoped>
 .tavern-markdown {
-  font-size: 0.9375rem;
-  line-height: 1.75;
+  font-size: 0.985rem;
+  line-height: 1.78;
+  letter-spacing: 0.004em;
   word-break: break-word;
   color: var(--tavern-text-primary);
 }
 
 .tavern-markdown-body :deep(p) {
-  margin: 0 0 0.65em 0;
+  margin: 0 0 0.78em 0;
 }
 
 .tavern-markdown-body :deep(p:last-child) {
@@ -50,9 +51,8 @@ const renderedHtml = computed(() => {
 }
 
 .tavern-markdown-body :deep(em) {
-  color: var(--tavern-accent-bright);
+  color: var(--tavern-text-secondary);
   font-style: italic;
-  opacity: 0.92;
 }
 
 .tavern-markdown-body :deep(strong) {
@@ -105,7 +105,7 @@ const renderedHtml = computed(() => {
   font-size: 0.85em;
   padding: 0.12em 0.38em;
   border-radius: 5px;
-  background: rgba(0, 0, 0, 0.25);
+  background: var(--tavern-bg-elevated);
   border: 1px solid var(--tavern-border-subtle);
 }
 
@@ -113,7 +113,7 @@ const renderedHtml = computed(() => {
   margin: 0.65em 0;
   padding: 0.75em 0.95em;
   border-radius: 10px;
-  background: rgba(10, 8, 14, 0.72);
+  background: var(--tavern-bg-elevated);
   border: 1px solid var(--tavern-border-subtle);
   overflow-x: auto;
 }

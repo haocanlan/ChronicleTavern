@@ -8,11 +8,22 @@ export interface WorldbookRequest {
 
 export interface WorldbookEntryRequest {
   title: string
-  triggerMode: WorldbookTriggerMode
-  keywords: string[]
   content: string
-  priority: number
-  enabled: boolean
+  enabled?: boolean
+  triggerMode?: WorldbookTriggerMode
+  keywords?: string[]
+  priority?: number
+}
+
+export interface GenerateWorldbookEntriesRequest {
+  prompt: string
+}
+
+export interface GenerateWorldbookEntriesResponse {
+  worldbookId: number
+  modelName: string
+  repaired: boolean
+  entries: WorldbookEntryResponse[]
 }
 
 export interface WorldbookEntryResponse {

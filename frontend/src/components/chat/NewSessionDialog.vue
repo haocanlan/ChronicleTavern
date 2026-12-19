@@ -93,13 +93,13 @@ function goCreateCharacter() {
   >
     <div v-if="characters.length === 0" class="py-8 text-center space-y-3">
       <div class="text-base font-semibold" style="color: var(--tavern-text-primary)">
-        角色库暂无可用角色卡
+        还没有可游玩的短剧本
       </div>
       <p class="text-sm m-0" style="color: var(--tavern-text-secondary)">
-        请先前往「我的角色库」创建、导入角色卡，或在「灵感工坊」一键生成新角色。
+        请先前往「我的剧本」用一句话 AI 生成或手动创建你的第一个短剧本。
       </p>
       <el-button type="primary" :icon="UserFilled" @click="goCreateCharacter">
-        前往我的角色库
+        前往我的剧本
       </el-button>
     </div>
 

@@ -1,6 +1,7 @@
 import { http, unwrap } from './http'
 import type { ApiResponse } from '@/types/api'
 import type {
+  GenerateWorldbookEntriesResponse,
   WorldbookDetailResponse,
   WorldbookEntryRequest,
   WorldbookEntryResponse,
@@ -72,6 +73,18 @@ export function createWorldbookEntryApi(
 ): Promise<WorldbookEntryResponse> {
   return unwrap(
     http.post<ApiResponse<WorldbookEntryResponse>>(`/worldbooks/${worldbookId}/entries`, payload)
+  )
+}
+
+export function generateWorldbookEntriesApi(
+  worldbookId: number,
+  prompt: string
+): Promise<GenerateWorldbookEntriesResponse> {
+  return unwrap(
+    http.post<ApiResponse<GenerateWorldbookEntriesResponse>>(
+      `/worldbooks/${worldbookId}/entries/generate`,
+      { prompt }
+    )
   )
 }
 

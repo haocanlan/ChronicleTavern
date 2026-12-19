@@ -117,7 +117,7 @@ CREATE TABLE IF NOT EXISTS `chat_session` (
   `character_card_id` BIGINT NOT NULL COMMENT '角色卡 ID',
   `user_persona_id` BIGINT DEFAULT NULL COMMENT '玩家人设 ID',
   `current_node_id` BIGINT DEFAULT NULL COMMENT '当前激活消息节点 ID',
-  `worldbook_bindings_json` JSON DEFAULT NULL COMMENT '挂载世界书及词条开关 JSON',
+  `worldbook_bindings_json` JSON DEFAULT NULL COMMENT '挂载世界书 ID 列表 JSON',
   `title` VARCHAR(200) NOT NULL COMMENT '会话标题',
   `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,

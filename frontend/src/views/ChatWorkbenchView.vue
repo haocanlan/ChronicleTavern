@@ -2,13 +2,11 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, ElNotification } from 'element-plus'
-import { Operation, Reading } from '@element-plus/icons-vue'
 import ChatLeftSidebar from '@/components/chat/ChatLeftSidebar.vue'
 import ChatMessageStream from '@/components/chat/ChatMessageStream.vue'
 import ChatRightSidebar from '@/components/chat/ChatRightSidebar.vue'
 import DeleteBranchDialog from '@/components/chat/DeleteBranchDialog.vue'
 import EditForkDialog from '@/components/chat/EditForkDialog.vue'
-import ExportMarkdownDialog from '@/components/chat/ExportMarkdownDialog.vue'
 import NewSessionDialog from '@/components/chat/NewSessionDialog.vue'
 import RpgStateAdjustDialog from '@/components/chat/RpgStateAdjustDialog.vue'
 import {
@@ -26,7 +24,6 @@ import {
   streamEditForkUserNodeApi,
   streamForkFromNodeApi,
   streamRegenerateNodeApi,
-  toggleSessionWorldbookEntryApi,
   updateChatNodeLabelApi,
   updateChatSessionApi,
   updateSessionRpgStateApi,
@@ -47,7 +44,6 @@ import type {
   ChatTreeResponse,
   CreateChatSessionPayload,
   DeleteBranchPreview,
-  MatchedWorldbookEntryInfo,
   RpgStateDelta,
   RpgUnlockedMilestone,
   UpdateRpgStatePayload
@@ -101,13 +97,7 @@ const deleteBranchPreview = ref<DeleteBranchPreview | null>(null)
 const loadingDeletePreview = ref(false)
 const deletingBranch = ref(false)
 
-const exportMarkdownVisible = ref(false)
-
-// Last-turn context orchestration & RPG state telemetry
-const lastMatchedEntries = ref<MatchedWorldbookEntryInfo[]>([])
-const lastTrimmedHistoryCount = ref(0)
-const lastEstimatedTokens = ref<number | null>(null)
-const lastEffectiveBudget = ref<number | null>(null)
+// RPG state
 const lastRpgDelta = ref<RpgStateDelta | null>(null)
 const rpgAdjustVisible = ref(false)
 const savingRpgAdjust = ref(false)
@@ -121,11 +111,7 @@ function generateStreamId(): string {
   return `stream-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
 }
 
-function resetTelemetry() {
-  lastMatchedEntries.value = []
-  lastTrimmedHistoryCount.value = 0
-  lastEstimatedTokens.value = null
-  lastEffectiveBudget.value = null
+function resetTurnTransientState() {
   lastRpgDelta.value = null
   forkTargetNode.value = null
 }
@@ -150,10 +136,10 @@ function notifyUnlockedMilestones(milestones: RpgUnlockedMilestone[] | undefined
   for (const ms of milestones) {
     const modeHint = ms.triggerMode === 'ONCE' ? '永久解锁' : '动态触发'
     ElNotification({
-      title: `🏆 里程碑解锁：${ms.milestoneTitle}`,
-      message: `【${modeHint}】${ms.name} — 隐藏人设已激活，将在后续对话中自动生效。`,
+      title: `里程碑解锁：${ms.milestoneTitle}`,
+      message: `【${modeHint}】${ms.name} — 隐藏剧情转折已激活。`,
       type: 'success',
-      duration: 6500,
+      duration: 6000,
       position: 'top-right'
     })
   }
@@ -235,7 +221,6 @@ async function loadBootstrapData() {
     personas.value = personaList
     worldbooks.value = wbList
 
-    // Handle direct entry from Character Library or Workshop (?characterId=...)
     const queryCharId = Number(route.query.characterId)
     if (Number.isFinite(queryCharId) && queryCharId > 0) {
       initialCharacterId.value = queryCharId
@@ -271,7 +256,7 @@ async function selectSession(sessionId: number) {
     return
   }
   loadingDetail.value = true
-  resetTelemetry()
+  resetTurnTransientState()
   try {
     const detail = await getChatSessionApi(sessionId)
     activeDetail.value = detail
@@ -308,7 +293,7 @@ async function handleCreateSession(payload: CreateChatSessionPayload) {
     const created = guarded.result
     activeDetail.value = created
     centerViewMode.value = 'stream'
-    resetTelemetry()
+    resetTurnTransientState()
     syncLastRpgDeltaFromDetail(created)
     newSessionVisible.value = false
     mobilePanel.value = 'chat'
@@ -368,7 +353,7 @@ async function handleDeleteSession(target: ChatSessionSummary) {
     if (activeSessionId.value === target.id) {
       activeDetail.value = null
       treeData.value = null
-      resetTelemetry()
+      resetTurnTransientState()
       if (sessions.value.length > 0) {
         await selectSession(sessions.value[0].id)
       }
@@ -389,7 +374,7 @@ async function handleHotSwapPersona(personaId: number | null) {
       personaId !== null ? { userPersonaId: personaId } : { clearUserPersona: true }
     )
     ElMessage.success(
-      personaId !== null ? '已切换玩家人设，后续回复立即生效' : '已取消绑定玩家人设，将使用账号昵称'
+      personaId !== null ? '已切换玩家人设，后续回复立即生效' : '已切换为使用账号昵称'
     )
     await refreshSessionsQuietly()
   } catch (err) {
@@ -409,10 +394,10 @@ async function handleMountWorldbook(worldbookId: number) {
     activeDetail.value = await updateSessionWorldbooksApi(activeDetail.value.session.id, {
       mountedWorldbookIds: [...currentIds, worldbookId]
     })
-    ElMessage.success('已临时挂载世界书，将在后续上下文中生效')
+    ElMessage.success('已挂载世界观，后续对话自动生效')
     await refreshSessionsQuietly()
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '挂载世界书失败')
+    ElMessage.error(err instanceof Error ? err.message : '挂载世界观失败')
   } finally {
     updatingSession.value = false
   }
@@ -429,26 +414,10 @@ async function handleUnmountWorldbook(worldbookId: number) {
     activeDetail.value = await updateSessionWorldbooksApi(activeDetail.value.session.id, {
       mountedWorldbookIds: nextIds
     })
-    ElMessage.success('已卸载该世界书')
+    ElMessage.success('已取消挂载该世界观')
     await refreshSessionsQuietly()
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '卸载世界书失败')
-  } finally {
-    updatingSession.value = false
-  }
-}
-
-async function handleToggleWorldbookEntry(entryId: number, enabled: boolean) {
-  if (!activeDetail.value) return
-  updatingSession.value = true
-  try {
-    activeDetail.value = await toggleSessionWorldbookEntryApi(
-      activeDetail.value.session.id,
-      entryId,
-      enabled
-    )
-  } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '更新词条开关失败')
+    ElMessage.error(err instanceof Error ? err.message : '取消挂载世界观失败')
   } finally {
     updatingSession.value = false
   }
@@ -476,10 +445,6 @@ async function runStreamingOperation(
       {
         onStart: (evt) => {
           upsertMessageNode(evt.userNode)
-          lastMatchedEntries.value = evt.matchedWorldbookEntries || []
-          lastTrimmedHistoryCount.value = evt.trimmedHistoryCount || 0
-          lastEstimatedTokens.value = evt.estimatedPromptTokens ?? null
-          lastEffectiveBudget.value = evt.effectivePromptBudget ?? null
         },
         onToken: (delta) => {
           streamingContent.value += delta
@@ -506,21 +471,14 @@ async function runStreamingOperation(
           if (evt.rpgStateDelta) {
             lastRpgDelta.value = evt.rpgStateDelta
           }
-          lastMatchedEntries.value = evt.matchedWorldbookEntries || lastMatchedEntries.value
-          lastTrimmedHistoryCount.value = evt.trimmedHistoryCount ?? lastTrimmedHistoryCount.value
-          lastEstimatedTokens.value = evt.estimatedPromptTokens ?? lastEstimatedTokens.value
-          lastEffectiveBudget.value = evt.effectivePromptBudget ?? lastEffectiveBudget.value
 
           const wasInterrupted = evt.status === 'INTERRUPTED'
           clearStreamRefs()
           if (wasInterrupted) {
             ElMessage.info(
-              evt.assistantNode
-                ? '已停止生成并保留已输出的半段文本'
-                : '已停止生成'
+              evt.assistantNode ? '已停止生成并保留已输出的半段文本' : '已停止生成'
             )
           }
-          // Sync full detail (for accurate sibling counters) and full universe tree
           reloadSessionAndTree(sessionId)
           refreshSessionsQuietly()
         },
@@ -647,7 +605,7 @@ async function handleSwitchSibling(siblingNodeId: number) {
 }
 
 async function handleCheckoutFromGraph(nodeId: number) {
-  await performCheckout(nodeId, false, `时空跳转至节点 #${nodeId}，已精确还原历史快照`)
+  await performCheckout(nodeId, false, `已回溯至节点 #${nodeId}`)
 }
 
 async function handleJumpToStream(nodeId: number) {
@@ -665,7 +623,7 @@ async function handleStartFork(node: ChatMessageNode) {
   forkTargetNode.value =
     activeDetail.value.messages.find((m) => m.id === node.id) ?? node
   centerViewMode.value = 'stream'
-  ElMessage.info(`已定位至节点 #${node.id}，输入下一条消息即可开启全新平行时间线`)
+  ElMessage.info(`已定位至节点 #${node.id}，输入下一条消息即可开启新平行分支`)
 }
 
 function handleCancelFork() {
@@ -682,7 +640,6 @@ async function handleRegenerateNode(node: ChatMessageNode) {
   centerViewMode.value = 'stream'
   forkTargetNode.value = null
 
-  // Trim displayed path visually to the parent user node before streaming the new sibling reply
   const parentId = node.role === 'ASSISTANT' ? node.parentId : node.id
   if (parentId !== null) {
     const parentIdx = activeDetail.value.messages.findIndex((m) => m.id === parentId)
@@ -725,7 +682,6 @@ async function handleSubmitEditFork(payload: {
     centerViewMode.value = 'stream'
     forkTargetNode.value = null
 
-    // Roll back visible messages up to node.parentId before streaming the edited sibling
     if (node.parentId !== null) {
       const parentIdx = activeDetail.value.messages.findIndex((m) => m.id === node.parentId)
       if (parentIdx >= 0) {
@@ -753,7 +709,6 @@ async function handleSubmitEditFork(payload: {
     return
   }
 
-  // Synchronous edit-fork for ASSISTANT node
   submittingEditFork.value = true
   try {
     const detail = await editForkAssistantNodeApi(sessionId, node.id, {
@@ -780,12 +735,12 @@ async function handleLabelNode(node: ChatMessageNode) {
   const sessionId = activeDetail.value.session.id
   try {
     const { value } = await ElMessageBox.prompt(
-      '为该分支节点自定义名称或标签（留空则清除标签）',
-      `命名分支节点 #${node.id}`,
+      '为该分支节点命名（留空则清除名称）',
+      `命名分支 #${node.id}`,
       {
         inputValue: node.branchLabel || '',
-        inputPlaceholder: '例如：黑化线、甜宠结局、隐藏真相线',
-        confirmButtonText: '保存标签',
+        inputPlaceholder: '例如：黑化线、告白结局、真相路线',
+        confirmButtonText: '保存',
         cancelButtonText: '取消',
         inputValidator: (val) => {
           if (val && val.trim().length > 128) return '分支标签不能超过 128 个字符'
@@ -801,7 +756,7 @@ async function handleLabelNode(node: ChatMessageNode) {
       }
     }
     await refreshTreeQuietly(sessionId)
-    ElMessage.success(updated.branchLabel ? `已标记分支「${updated.branchLabel}」` : '已清除分支标签')
+    ElMessage.success(updated.branchLabel ? `已命名分支「${updated.branchLabel}」` : '已清除分支名称')
   } catch (err) {
     if (err !== 'cancel' && err !== 'close') {
       ElMessage.error(err instanceof Error ? err.message : '更新分支标签失败')
@@ -841,8 +796,8 @@ async function handleConfirmDeleteBranch() {
     deleteBranchPreview.value = null
     ElMessage.success(
       res.pointerRolledBack
-        ? `已级联删除 ${res.deletedNodeCount} 个节点（${res.deletedTurnCount} 回合），指针已自动回退至父节点 #${res.newCurrentNodeId}`
-        : `已级联删除 ${res.deletedNodeCount} 个节点（${res.deletedTurnCount} 回合）`
+        ? `已删除 ${res.deletedNodeCount} 个节点（${res.deletedTurnCount} 回合），指针已回退至父节点 #${res.newCurrentNodeId}`
+        : `已删除 ${res.deletedNodeCount} 个节点（${res.deletedTurnCount} 回合）`
     )
     await refreshTreeQuietly(sessionId)
     refreshSessionsQuietly()
@@ -851,11 +806,6 @@ async function handleConfirmDeleteBranch() {
   } finally {
     deletingBranch.value = false
   }
-}
-
-function openExportMarkdownDialog() {
-  if (!activeDetail.value || streaming.value) return
-  exportMarkdownVisible.value = true
 }
 
 function openRpgAdjustDialog() {
@@ -873,10 +823,10 @@ async function handleSubmitRpgAdjust(payload: UpdateRpgStatePayload) {
     lastRpgDelta.value = res.delta
     notifyUnlockedMilestones(res.newlyUnlockedMilestones)
     rpgAdjustVisible.value = false
-    ElMessage.success('当前节点 RPG 状态快照已更新')
+    ElMessage.success('当前节点状态已更新')
     await refreshTreeQuietly(activeDetail.value.session.id)
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '保存 RPG 状态纠偏失败')
+    ElMessage.error(err instanceof Error ? err.message : '保存状态微调失败')
   } finally {
     savingRpgAdjust.value = false
   }
@@ -914,52 +864,58 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="flex-1 h-full flex flex-col gap-3 min-h-0 overflow-hidden">
-    <!-- Mobile / Tablet Panel Switcher (< xl) -->
+  <div
+    class="flex-1 h-full flex flex-col min-h-0 overflow-hidden"
+    style="background: var(--tavern-bg-base)"
+  >
+    <!-- Mobile / Tablet Compact Segmented Panel Switcher (< xl) -->
     <div
-      class="xl:hidden flex items-center justify-between gap-2 px-2 py-1.5 rounded-xl tavern-glass-soft shrink-0"
+      class="xl:hidden h-11 px-3 border-b flex items-center justify-center shrink-0"
+      style="background: var(--tavern-bg-sidebar); border-color: var(--tavern-border-subtle)"
     >
-      <el-button
-        size="small"
-        :type="mobilePanel === 'left' ? 'primary' : 'default'"
-        :icon="Operation"
-        @click="mobilePanel = mobilePanel === 'left' ? 'chat' : 'left'"
-      >
-        会话与世界书
-      </el-button>
-      <el-button
-        size="small"
-        :type="mobilePanel === 'chat' ? 'primary' : 'default'"
-        @click="mobilePanel = 'chat'"
-      >
-        {{ centerViewMode === 'graph' ? '剧情宇宙图' : '对话流' }}
-      </el-button>
-      <el-button
-        size="small"
-        :type="mobilePanel === 'right' ? 'primary' : 'default'"
-        :icon="Reading"
-        @click="mobilePanel = mobilePanel === 'right' ? 'chat' : 'right'"
-      >
-        角色状态
-      </el-button>
+      <div class="apple-segmented !p-[2px] !rounded-[9px]">
+        <button
+          type="button"
+          class="apple-segmented-btn !px-3 !py-1 !text-[12px] !rounded-[7px]"
+          :class="{ 'is-active': mobilePanel === 'left' }"
+          @click="mobilePanel = mobilePanel === 'left' ? 'chat' : 'left'"
+        >
+          会话与世界观
+        </button>
+        <button
+          type="button"
+          class="apple-segmented-btn !px-3 !py-1 !text-[12px] !rounded-[7px]"
+          :class="{ 'is-active': mobilePanel === 'chat' }"
+          @click="mobilePanel = 'chat'"
+        >
+          {{ centerViewMode === 'graph' ? '剧情宇宙' : '对话流' }}
+        </button>
+        <button
+          type="button"
+          class="apple-segmented-btn !px-3 !py-1 !text-[12px] !rounded-[7px]"
+          :class="{ 'is-active': mobilePanel === 'right' }"
+          @click="mobilePanel = mobilePanel === 'right' ? 'chat' : 'right'"
+        >
+          角色状态
+        </button>
+      </div>
     </div>
 
-    <!-- Three-Column Glassmorphic Workbench -->
+    <!-- Seamless Apple Pro App Fixed 3-Column Midnight Theater (Hairline Separated) -->
     <div
-      class="flex-1 min-h-0 grid grid-cols-1 xl:grid-cols-[300px_minmax(0,1fr)_295px] gap-3.5 overflow-hidden"
+      class="flex-1 min-h-0 grid grid-cols-1 xl:grid-cols-[248px_minmax(0,1fr)_288px] gap-0 overflow-hidden"
       data-testid="chat-workbench-grid"
     >
-      <!-- Column 1: Left Sidebar -->
+      <!-- Column 1: Minimal Left Sidebar (Sessions + Collapsible Mounted Worldbooks) -->
       <div
-        class="h-full min-h-0 overflow-hidden"
+        class="h-full min-h-0 overflow-hidden xl:border-r"
+        style="border-color: var(--tavern-border-subtle)"
         :class="mobilePanel === 'left' ? 'block' : 'hidden xl:block'"
       >
         <ChatLeftSidebar
           :sessions="sessions"
           :active-detail="activeDetail"
-          :personas="personas"
           :all-worldbooks="worldbooks"
-          :last-matched-entries="lastMatchedEntries"
           :loading-sessions="loadingSessions"
           :updating-session="updatingSession"
           :streaming="streaming"
@@ -967,14 +923,12 @@ onBeforeUnmount(() => {
           @select-session="selectSession"
           @rename-session="handleRenameSession"
           @delete-session="handleDeleteSession"
-          @change-persona="handleHotSwapPersona"
           @mount-worldbook="handleMountWorldbook"
           @unmount-worldbook="handleUnmountWorldbook"
-          @toggle-entry="handleToggleWorldbookEntry"
         />
       </div>
 
-      <!-- Column 2: Center Immersive Stream / Vue Flow Story Universe Graph -->
+      <!-- Column 2: Center Frameless Theater Stream / Midnight Star-Map Graph -->
       <div
         class="h-full min-h-0 overflow-hidden"
         :class="mobilePanel === 'chat' ? 'block' : 'hidden xl:block'"
@@ -982,24 +936,22 @@ onBeforeUnmount(() => {
         <ChatMessageStream
           v-model:center-view-mode="centerViewMode"
           :detail="activeDetail"
+          :personas="personas"
           :tree-data="treeData"
           :loading-tree="loadingTree"
           :loading-detail="loadingDetail"
+          :updating-session="updatingSession"
           :streaming="streaming"
           :stopping="stopping"
           :switching-branch="switchingBranch"
           :streaming-content="streamingContent"
           :pending-user-content="pendingUserContent"
           :fork-target-node="forkTargetNode"
-          :last-matched-entries="lastMatchedEntries"
-          :last-trimmed-history-count="lastTrimmedHistoryCount"
-          :last-estimated-tokens="lastEstimatedTokens"
-          :last-effective-budget="lastEffectiveBudget"
           @create-new="openNewSessionDialog"
           @rename-current="handleRenameCurrent"
+          @change-persona="handleHotSwapPersona"
           @send-message="handleSendMessage"
           @stop-generation="handleStopGeneration"
-          @open-export-markdown="openExportMarkdownDialog"
           @switch-sibling="handleSwitchSibling"
           @checkout-node="handleCheckoutFromGraph"
           @jump-to-stream="handleJumpToStream"
@@ -1013,9 +965,10 @@ onBeforeUnmount(() => {
         />
       </div>
 
-      <!-- Column 3: Right Character Portrait & Dynamic RPG Status -->
+      <!-- Column 3: Right Solid 4-Layer Hairline Character & RPG Inspector -->
       <div
-        class="h-full min-h-0 overflow-hidden"
+        class="h-full min-h-0 overflow-hidden xl:border-l"
+        style="border-color: var(--tavern-border-subtle)"
         :class="mobilePanel === 'right' ? 'block' : 'hidden xl:block'"
       >
         <ChatRightSidebar
@@ -1027,7 +980,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <!-- New Session Modal -->
+    <!-- New Session Modal (Preserves Persona Selection) -->
     <NewSessionDialog
       v-model:visible="newSessionVisible"
       :characters="characters"
@@ -1063,12 +1016,6 @@ onBeforeUnmount(() => {
       :loading-preview="loadingDeletePreview"
       :deleting="deletingBranch"
       @confirm="handleConfirmDeleteBranch"
-    />
-
-    <!-- Export Markdown Story Report / Light Novel Modal -->
-    <ExportMarkdownDialog
-      v-model:visible="exportMarkdownVisible"
-      :detail="activeDetail"
     />
   </div>
 </template>

@@ -5,14 +5,19 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.chronicle.tavern.common.BusinessException;
 import com.chronicle.tavern.dto.*;
 import com.chronicle.tavern.entity.CharacterCard;
+import com.chronicle.tavern.entity.ModelConfig;
 import com.chronicle.tavern.entity.Worldbook;
 import com.chronicle.tavern.entity.WorldbookEntry;
 import com.chronicle.tavern.mapper.CharacterCardMapper;
 import com.chronicle.tavern.mapper.WorldbookEntryMapper;
 import com.chronicle.tavern.mapper.WorldbookMapper;
+import com.chronicle.tavern.service.gateway.LlmGateway;
+import com.chronicle.tavern.service.gateway.LlmWorldbookExpandRequest;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -34,17 +39,26 @@ public class WorldbookService {
     private final WorldbookMapper worldbookMapper;
     private final WorldbookEntryMapper worldbookEntryMapper;
     private final CharacterCardMapper characterCardMapper;
+    private final ModelConfigService modelConfigService;
+    private final LlmGateway llmGateway;
+    private final WorkshopJsonParser workshopJsonParser;
     private final ObjectMapper objectMapper;
 
     public WorldbookService(
             WorldbookMapper worldbookMapper,
             WorldbookEntryMapper worldbookEntryMapper,
             CharacterCardMapper characterCardMapper,
+            ModelConfigService modelConfigService,
+            LlmGateway llmGateway,
+            WorkshopJsonParser workshopJsonParser,
             ObjectMapper objectMapper
     ) {
         this.worldbookMapper = worldbookMapper;
         this.worldbookEntryMapper = worldbookEntryMapper;
         this.characterCardMapper = characterCardMapper;
+        this.modelConfigService = modelConfigService;
+        this.llmGateway = llmGateway;
+        this.workshopJsonParser = workshopJsonParser;
         this.objectMapper = objectMapper;
     }
 
@@ -168,7 +182,7 @@ public class WorldbookService {
     @Transactional
     public WorldbookEntryResponse createEntry(Long worldbookId, Long currentUserId, WorldbookEntryRequest request) {
         requireOwnedWorldbook(worldbookId, currentUserId, "无权向他人的世界书添加词条");
-        ValidatedEntryPayload payload = validateEntry(request);
+        ValidatedEntryPayload payload = validateEntryForCreate(request);
 
         WorldbookEntry entity = new WorldbookEntry();
         entity.setWorldbookId(worldbookId);
@@ -186,6 +200,65 @@ public class WorldbookService {
     }
 
     @Transactional
+    public GenerateWorldbookEntriesResponse generateEntriesByPrompt(
+            Long worldbookId,
+            Long currentUserId,
+            GenerateWorldbookEntriesRequest request
+    ) {
+        Worldbook worldbook = requireOwnedWorldbook(worldbookId, currentUserId, "无权向他人的世界书生成设定");
+        String userPrompt = request != null && request.getPrompt() != null ? request.getPrompt().trim() : "";
+        if (userPrompt.isEmpty()) {
+            throw BusinessException.badRequest("请先输入一句话设定灵感");
+        }
+
+        ModelConfig modelConfig = modelConfigService.requireDefaultOrFallback(currentUserId);
+        List<String> existingTitles = loadOrderedEntries(worldbookId).stream()
+                .map(WorldbookEntry::getTitle)
+                .filter(Objects::nonNull)
+                .limit(20)
+                .toList();
+
+        String rawContent = llmGateway.generateWorldbookEntriesRaw(
+                modelConfig,
+                new LlmWorldbookExpandRequest(
+                        worldbook.getTitle(),
+                        worldbook.getDescription(),
+                        existingTitles,
+                        userPrompt
+                )
+        );
+
+        WorkshopJsonParser.ParsedJsonResult parsed = workshopJsonParser.parseObject(rawContent);
+        List<ValidatedEntryPayload> generatedPayloads = parseGeneratedEntries(parsed.root(), userPrompt);
+        if (generatedPayloads.isEmpty()) {
+            throw new BusinessException(HttpStatus.BAD_GATEWAY, "模型未返回有效的世界观设定条目，请重试");
+        }
+
+        List<WorldbookEntryResponse> created = new ArrayList<>(generatedPayloads.size());
+        for (ValidatedEntryPayload payload : generatedPayloads) {
+            WorldbookEntry entity = new WorldbookEntry();
+            entity.setWorldbookId(worldbookId);
+            entity.setTitle(payload.title());
+            entity.setTriggerMode(payload.triggerMode());
+            entity.setKeywordsJson(payload.keywordsJson());
+            entity.setContent(payload.content());
+            entity.setPriority(payload.priority());
+            entity.setEnabled(payload.enabled());
+            worldbookEntryMapper.insert(entity);
+            WorldbookEntry saved = worldbookEntryMapper.selectById(entity.getId());
+            created.add(toEntryResponse(saved));
+        }
+
+        touchWorldbook(worldbookId, currentUserId);
+        return new GenerateWorldbookEntriesResponse(
+                worldbookId,
+                modelConfig.getModelName(),
+                parsed.repaired(),
+                created
+        );
+    }
+
+    @Transactional
     public WorldbookEntryResponse updateEntry(
             Long worldbookId,
             Long entryId,
@@ -193,8 +266,8 @@ public class WorldbookService {
             WorldbookEntryRequest request
     ) {
         requireOwnedWorldbook(worldbookId, currentUserId, "无权修改他人的世界书词条");
-        requireEntryInWorldbook(worldbookId, entryId);
-        ValidatedEntryPayload payload = validateEntry(request);
+        WorldbookEntry existing = requireEntryInWorldbook(worldbookId, entryId);
+        ValidatedEntryPayload payload = validateEntryForUpdate(existing, request);
 
         worldbookEntryMapper.update(null, new LambdaUpdateWrapper<WorldbookEntry>()
                 .eq(WorldbookEntry::getId, entryId)
@@ -330,7 +403,7 @@ public class WorldbookService {
         return new ValidatedWorldbookPayload(title, description, tagsJson);
     }
 
-    private ValidatedEntryPayload validateEntry(WorldbookEntryRequest request) {
+    private ValidatedEntryPayload validateEntryForCreate(WorldbookEntryRequest request) {
         if (request == null || request.getTitle() == null || request.getTitle().trim().isEmpty()) {
             throw BusinessException.badRequest("词条标题不能为空");
         }
@@ -347,13 +420,20 @@ public class WorldbookService {
             throw BusinessException.badRequest("词条内容长度不能超过 50000 个字符");
         }
 
-        String triggerMode = (request.getTriggerMode() == null || request.getTriggerMode().isBlank())
-                ? TRIGGER_MODE_KEYWORD
-                : validateTriggerMode(request.getTriggerMode());
-
         List<String> normalizedKeywords = normalizeStringList(request.getKeywords());
+        String triggerMode;
+        if (request.getTriggerMode() == null || request.getTriggerMode().isBlank()) {
+            // Simplified manual entry creation: omit triggerMode/keywords -> default to CONSTANT
+            triggerMode = normalizedKeywords.isEmpty() ? TRIGGER_MODE_CONSTANT : TRIGGER_MODE_KEYWORD;
+        } else {
+            triggerMode = validateTriggerMode(request.getTriggerMode());
+        }
+
         if (TRIGGER_MODE_KEYWORD.equals(triggerMode) && normalizedKeywords.isEmpty()) {
             throw BusinessException.badRequest("关键词动态触发模式至少需要配置一个触发关键词");
+        }
+        if (TRIGGER_MODE_CONSTANT.equals(triggerMode)) {
+            normalizedKeywords = Collections.emptyList();
         }
 
         int priority = request.getPriority() != null ? request.getPriority() : DEFAULT_PRIORITY;
@@ -365,6 +445,165 @@ public class WorldbookService {
         String keywordsJson = normalizedKeywords.isEmpty() ? null : writeJson(normalizedKeywords);
 
         return new ValidatedEntryPayload(title, triggerMode, keywordsJson, content, priority, enabled);
+    }
+
+    private ValidatedEntryPayload validateEntryForUpdate(WorldbookEntry existing, WorldbookEntryRequest request) {
+        if (request == null || request.getTitle() == null || request.getTitle().trim().isEmpty()) {
+            throw BusinessException.badRequest("词条标题不能为空");
+        }
+        String title = request.getTitle().trim();
+        if (title.length() > 128) {
+            throw BusinessException.badRequest("词条标题长度不能超过 128 个字符");
+        }
+
+        if (request.getContent() == null || request.getContent().trim().isEmpty()) {
+            throw BusinessException.badRequest("词条内容不能为空");
+        }
+        String content = request.getContent().trim();
+        if (content.length() > 50000) {
+            throw BusinessException.badRequest("词条内容长度不能超过 50000 个字符");
+        }
+
+        String triggerMode;
+        if (request.getTriggerMode() != null && !request.getTriggerMode().isBlank()) {
+            triggerMode = validateTriggerMode(request.getTriggerMode());
+        } else {
+            triggerMode = existing.getTriggerMode() != null && !existing.getTriggerMode().isBlank()
+                    ? existing.getTriggerMode()
+                    : TRIGGER_MODE_CONSTANT;
+        }
+
+        List<String> normalizedKeywords;
+        if (TRIGGER_MODE_CONSTANT.equals(triggerMode)) {
+            normalizedKeywords = Collections.emptyList();
+        } else if (request.getKeywords() != null) {
+            normalizedKeywords = normalizeStringList(request.getKeywords());
+            if (normalizedKeywords.isEmpty()) {
+                throw BusinessException.badRequest("关键词动态触发模式至少需要配置一个触发关键词");
+            }
+        } else {
+            // Omitted keywords during simplified edit: preserve existing hidden keywords
+            normalizedKeywords = readStringList(existing.getKeywordsJson());
+            if (normalizedKeywords.isEmpty()) {
+                triggerMode = TRIGGER_MODE_CONSTANT;
+            }
+        }
+
+        int priority;
+        if (request.getPriority() != null) {
+            priority = request.getPriority();
+            if (priority < MIN_PRIORITY || priority > MAX_PRIORITY) {
+                throw BusinessException.badRequest("优先级必须在 " + MIN_PRIORITY + " 到 " + MAX_PRIORITY + " 之间");
+            }
+        } else {
+            priority = existing.getPriority() != null ? existing.getPriority() : DEFAULT_PRIORITY;
+        }
+
+        boolean enabled = request.getEnabled() != null
+                ? request.getEnabled()
+                : Boolean.TRUE.equals(existing.getEnabled());
+        String keywordsJson = normalizedKeywords.isEmpty() ? null : writeJson(normalizedKeywords);
+
+        return new ValidatedEntryPayload(title, triggerMode, keywordsJson, content, priority, enabled);
+    }
+
+    private List<ValidatedEntryPayload> parseGeneratedEntries(JsonNode root, String fallbackPrompt) {
+        if (root == null || !root.isObject()) {
+            return Collections.emptyList();
+        }
+        List<JsonNode> rawNodes = new ArrayList<>();
+        JsonNode entriesNode = root.get("entries");
+        if (entriesNode != null && entriesNode.isArray()) {
+            for (JsonNode item : entriesNode) {
+                if (item != null && item.isObject()) {
+                    rawNodes.add(item);
+                }
+            }
+        } else if (root.has("content") || root.has("title")) {
+            rawNodes.add(root);
+        }
+
+        List<ValidatedEntryPayload> results = new ArrayList<>();
+        for (JsonNode node : rawNodes) {
+            if (results.size() >= 5) {
+                break;
+            }
+            String content = textField(node, "content");
+            if (content == null || content.isBlank()) {
+                continue;
+            }
+            if (content.length() > 50000) {
+                content = content.substring(0, 50000);
+            }
+
+            String title = textField(node, "title");
+            if (title == null || title.isBlank()) {
+                title = fallbackPrompt.length() > 24 ? fallbackPrompt.substring(0, 24) : fallbackPrompt;
+            }
+            if (title.length() > 128) {
+                title = title.substring(0, 128);
+            }
+
+            String rawMode = textField(node, "triggerMode");
+            String triggerMode = TRIGGER_MODE_CONSTANT.equalsIgnoreCase(rawMode)
+                    ? TRIGGER_MODE_CONSTANT
+                    : TRIGGER_MODE_KEYWORD;
+
+            List<String> keywords = new ArrayList<>();
+            JsonNode kwNode = node.get("keywords");
+            if (kwNode != null && kwNode.isArray()) {
+                for (JsonNode kw : kwNode) {
+                    if (kw != null && kw.isTextual()) {
+                        String trimmed = kw.asText().trim();
+                        if (!trimmed.isEmpty()) {
+                            keywords.add(trimmed);
+                        }
+                    }
+                }
+            } else if (kwNode != null && kwNode.isTextual()) {
+                for (String part : kwNode.asText().split("[,，、;；\\n]")) {
+                    String trimmed = part.trim();
+                    if (!trimmed.isEmpty()) {
+                        keywords.add(trimmed);
+                    }
+                }
+            }
+            keywords = normalizeStringList(keywords);
+
+            if (TRIGGER_MODE_CONSTANT.equals(triggerMode)) {
+                keywords = Collections.emptyList();
+            } else if (keywords.isEmpty()) {
+                // Derive fallback keyword from title so KEYWORD mode stays valid
+                String titleKw = title.replaceAll("[·：:（）()【】《》\\s]+", " ").trim();
+                if (!titleKw.isEmpty()) {
+                    String[] parts = titleKw.split("\\s+");
+                    keywords = normalizeStringList(Arrays.asList(parts));
+                }
+                if (keywords.isEmpty()) {
+                    triggerMode = TRIGGER_MODE_CONSTANT;
+                }
+            }
+
+            int defaultPriority = TRIGGER_MODE_CONSTANT.equals(triggerMode) ? 120 : DEFAULT_PRIORITY;
+            int priority = defaultPriority;
+            JsonNode priorityNode = node.get("priority");
+            if (priorityNode != null && priorityNode.isNumber()) {
+                priority = Math.max(MIN_PRIORITY, Math.min(MAX_PRIORITY, priorityNode.asInt(defaultPriority)));
+            }
+
+            String keywordsJson = keywords.isEmpty() ? null : writeJson(keywords);
+            results.add(new ValidatedEntryPayload(title, triggerMode, keywordsJson, content, priority, true));
+        }
+        return results;
+    }
+
+    private String textField(JsonNode obj, String field) {
+        JsonNode node = obj.get(field);
+        if (node == null || node.isNull() || !node.isTextual()) {
+            return null;
+        }
+        String trimmed = node.asText().trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
     private String validateTriggerMode(String rawMode) {

@@ -2,116 +2,66 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
-  Collection,
   Delete,
   Edit,
-  Key,
+  MagicStick,
   Plus,
   Reading,
-  Search,
-  Star
+  Search
 } from '@element-plus/icons-vue'
 import WorldbookEditorDialog from '@/components/worldbooks/WorldbookEditorDialog.vue'
 import WorldbookEntryDialog from '@/components/worldbooks/WorldbookEntryDialog.vue'
 import {
   deleteWorldbookApi,
   deleteWorldbookEntryApi,
+  generateWorldbookEntriesApi,
   getWorldbookApi,
   listWorldbooksApi,
   toggleWorldbookEntryEnabledApi
 } from '@/api/worldbook'
+import { useModelSetupStore } from '@/stores/modelSetup'
 import type {
   WorldbookDetailResponse,
   WorldbookEntryResponse,
-  WorldbookResponse,
-  WorldbookTriggerMode
+  WorldbookResponse
 } from '@/types/worldbook'
+
+const modelSetupStore = useModelSetupStore()
 
 const worldbooks = ref<WorldbookResponse[]>([])
 const listLoading = ref(false)
 const keyword = ref('')
-const selectedTag = ref('')
-const knownTags = ref<string[]>([])
 
 const selectedWorldbookId = ref<number | null>(null)
 const selectedDetail = ref<WorldbookDetailResponse | null>(null)
 const detailLoading = ref(false)
 const entriesScrollRef = ref<HTMLElement | null>(null)
-
-const entryKeyword = ref('')
-const entryModeFilter = ref<'ALL' | WorldbookTriggerMode>('ALL')
-const entryStatusFilter = ref<'ALL' | 'ENABLED' | 'DISABLED'>('ALL')
 const togglingEntryIds = ref<Set<number>>(new Set())
 
+// Spotlight one-line AI expansion
+const aiPrompt = ref('')
+const aiExpanding = ref(false)
+
+// Dialogs
 const worldbookDialogVisible = ref(false)
 const editingWorldbook = ref<WorldbookResponse | null>(null)
-
 const entryDialogVisible = ref(false)
 const editingEntry = ref<WorldbookEntryResponse | null>(null)
 
 let searchTimer: ReturnType<typeof setTimeout> | null = null
 
-const hasActiveFilter = computed(() => Boolean(keyword.value.trim() || selectedTag.value.trim()))
+const hasSearch = computed(() => Boolean(keyword.value.trim()))
 
-const filteredEntries = computed(() => {
-  const entries = selectedDetail.value?.entries || []
-  const kw = entryKeyword.value.trim().toLowerCase()
-  return entries.filter((entry) => {
-    if (entryModeFilter.value !== 'ALL' && entry.triggerMode !== entryModeFilter.value) {
-      return false
-    }
-    if (entryStatusFilter.value === 'ENABLED' && !entry.enabled) {
-      return false
-    }
-    if (entryStatusFilter.value === 'DISABLED' && entry.enabled) {
-      return false
-    }
-    if (kw) {
-      const inTitle = entry.title.toLowerCase().includes(kw)
-      const inContent = entry.content.toLowerCase().includes(kw)
-      const inKeywords = (entry.keywords || []).some((item) => item.toLowerCase().includes(kw))
-      if (!inTitle && !inContent && !inKeywords) {
-        return false
-      }
-    }
-    return true
-  })
-})
-
-function collectTags(list: WorldbookResponse[]): string[] {
-  const set = new Set<string>()
-  for (const wb of list) {
-    for (const tag of wb.tags || []) {
-      const trimmed = tag.trim()
-      if (trimmed) set.add(trimmed)
-    }
-  }
-  return Array.from(set)
-}
-
-async function fetchWorldbooks(refreshTags = false, preferredSelectId?: number | null) {
+async function fetchWorldbooks(preferredSelectId?: number | null) {
   listLoading.value = true
   try {
     const list = await listWorldbooksApi({
-      keyword: keyword.value.trim() || undefined,
-      tag: selectedTag.value.trim() || undefined
+      keyword: keyword.value.trim() || undefined
     })
     worldbooks.value = list
 
-    if (refreshTags || (!keyword.value.trim() && !selectedTag.value.trim())) {
-      knownTags.value = collectTags(list)
-    } else {
-      const merged = new Set([...knownTags.value, ...collectTags(list)])
-      if (selectedTag.value.trim()) {
-        merged.add(selectedTag.value.trim())
-      }
-      knownTags.value = Array.from(merged)
-    }
-
     const targetId =
-      preferredSelectId !== undefined
-        ? preferredSelectId
-        : selectedWorldbookId.value
+      preferredSelectId !== undefined ? preferredSelectId : selectedWorldbookId.value
 
     if (targetId && list.some((wb) => wb.id === targetId)) {
       await selectWorldbook(targetId)
@@ -122,7 +72,7 @@ async function fetchWorldbooks(refreshTags = false, preferredSelectId?: number |
       selectedDetail.value = null
     }
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '加载世界书列表失败')
+    ElMessage.error(err instanceof Error ? err.message : '加载世界观列表失败')
   } finally {
     listLoading.value = false
   }
@@ -135,10 +85,11 @@ async function selectWorldbook(id: number) {
   try {
     selectedDetail.value = await getWorldbookApi(id)
     if (switched) {
+      aiPrompt.value = ''
       entriesScrollRef.value?.scrollTo({ top: 0 })
     }
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '加载世界书详情失败')
+    ElMessage.error(err instanceof Error ? err.message : '加载世界观详情失败')
   } finally {
     detailLoading.value = false
   }
@@ -147,19 +98,8 @@ async function selectWorldbook(id: number) {
 function handleKeywordInput() {
   if (searchTimer) clearTimeout(searchTimer)
   searchTimer = setTimeout(() => {
-    fetchWorldbooks(false)
-  }, 250)
-}
-
-function selectTagFilter(tag: string) {
-  selectedTag.value = selectedTag.value === tag ? '' : tag
-  fetchWorldbooks(false)
-}
-
-function clearFilters() {
-  keyword.value = ''
-  selectedTag.value = ''
-  fetchWorldbooks(true)
+    fetchWorldbooks()
+  }, 240)
 }
 
 function openCreateWorldbook() {
@@ -174,15 +114,14 @@ function openEditWorldbook(wb: WorldbookResponse) {
 
 async function handleWorldbookSaved(saved: WorldbookDetailResponse) {
   keyword.value = ''
-  selectedTag.value = ''
-  await fetchWorldbooks(true, saved.id)
+  await fetchWorldbooks(saved.id)
 }
 
 async function handleDeleteWorldbook(wb: WorldbookResponse) {
   try {
     await ElMessageBox.confirm(
-      `确定删除世界书「${wb.title}」吗？其下属全部 ${wb.entryCount} 条词条将被一并清理，且绑定该世界书的角色卡将自动解除绑定。`,
-      '删除世界书确认',
+      `确定删除世界观「${wb.title}」吗？其下属全部 ${wb.entryCount} 条设定将一并删除，已关联的剧本会自动解除绑定。`,
+      '删除世界观',
       {
         confirmButtonText: '确认删除',
         cancelButtonText: '取消',
@@ -190,12 +129,12 @@ async function handleDeleteWorldbook(wb: WorldbookResponse) {
       }
     )
     await deleteWorldbookApi(wb.id)
-    ElMessage.success(`已删除世界书「${wb.title}」`)
+    ElMessage.success(`已删除「${wb.title}」`)
     const nextId = selectedWorldbookId.value === wb.id ? null : selectedWorldbookId.value
-    await fetchWorldbooks(true, nextId)
+    await fetchWorldbooks(nextId)
   } catch (err) {
     if (err !== 'cancel' && err !== 'close') {
-      ElMessage.error(err instanceof Error ? err.message : '删除世界书失败')
+      ElMessage.error(err instanceof Error ? err.message : '删除世界观失败')
     }
   }
 }
@@ -213,10 +152,43 @@ function openEditEntry(entry: WorldbookEntryResponse) {
 
 async function handleEntrySaved() {
   if (!selectedWorldbookId.value) return
-  await fetchWorldbooks(false, selectedWorldbookId.value)
+  await fetchWorldbooks(selectedWorldbookId.value)
 }
 
-async function handleToggleEntryEnabled(entry: WorldbookEntryResponse, nextVal: string | number | boolean) {
+async function handleAiExpand() {
+  const wbId = selectedWorldbookId.value
+  const prompt = aiPrompt.value.trim()
+  if (!wbId) return
+  if (!prompt) {
+    ElMessage.warning('先输入一句话设定灵感，例如：补充地下黑市诊所的规矩')
+    return
+  }
+
+  aiExpanding.value = true
+  try {
+    const guarded = await modelSetupStore.runWithModelGuard(
+      () => generateWorldbookEntriesApi(wbId, prompt),
+      {
+        heading: '先配置一个可用模型',
+        subtitle: '粘贴 API Key 完成验证后，将自动为你扩写这段世界观设定。'
+      }
+    )
+    if (!guarded.executed || !guarded.result) return
+    const count = guarded.result.entries?.length ?? 0
+    aiPrompt.value = ''
+    ElMessage.success(`AI 已扩写并新增 ${count} 条世界观设定`)
+    await fetchWorldbooks(wbId)
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : 'AI 扩写设定失败')
+  } finally {
+    aiExpanding.value = false
+  }
+}
+
+async function handleToggleEntryEnabled(
+  entry: WorldbookEntryResponse,
+  nextVal: string | number | boolean
+) {
   if (!selectedWorldbookId.value) return
   const enabled = Boolean(nextVal)
   const wbId = selectedWorldbookId.value
@@ -239,7 +211,6 @@ async function handleToggleEntryEnabled(entry: WorldbookEntryResponse, nextVal: 
         listItem.enabledEntryCount = enabledCount
       }
     }
-    ElMessage.success(enabled ? `已启用词条「${entry.title}」` : `已停用词条「${entry.title}」`)
   } catch (err) {
     ElMessage.error(err instanceof Error ? err.message : '切换启用状态失败')
     await selectWorldbook(wbId)
@@ -253,27 +224,23 @@ async function handleToggleEntryEnabled(entry: WorldbookEntryResponse, nextVal: 
 async function handleDeleteEntry(entry: WorldbookEntryResponse) {
   if (!selectedWorldbookId.value) return
   try {
-    await ElMessageBox.confirm(
-      `确定删除设定词条「${entry.title}」吗？删除后无法恢复。`,
-      '删除词条确认',
-      {
-        confirmButtonText: '确认删除',
-        cancelButtonText: '取消',
-        type: 'warning'
-      }
-    )
+    await ElMessageBox.confirm(`确定删除设定「${entry.title}」吗？`, '删除设定', {
+      confirmButtonText: '确认删除',
+      cancelButtonText: '取消',
+      type: 'warning'
+    })
     await deleteWorldbookEntryApi(selectedWorldbookId.value, entry.id)
-    ElMessage.success(`已删除词条「${entry.title}」`)
-    await fetchWorldbooks(false, selectedWorldbookId.value)
+    ElMessage.success(`已删除「${entry.title}」`)
+    await fetchWorldbooks(selectedWorldbookId.value)
   } catch (err) {
     if (err !== 'cancel' && err !== 'close') {
-      ElMessage.error(err instanceof Error ? err.message : '删除词条失败')
+      ElMessage.error(err instanceof Error ? err.message : '删除设定失败')
     }
   }
 }
 
 onMounted(() => {
-  fetchWorldbooks(true)
+  fetchWorldbooks()
 })
 
 onBeforeUnmount(() => {
@@ -282,488 +249,400 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="flex flex-col gap-4 lg:flex-1 lg:min-h-0 lg:h-full lg:overflow-hidden">
-    <!-- Top Header & Filter Bar -->
-    <section class="tavern-glass rounded-2xl p-4 space-y-3 shrink-0">
-      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div>
-          <h2 class="text-lg font-bold m-0" style="color: var(--tavern-text-primary)">
-            世界书管理 ({{ worldbooks.length }})
-          </h2>
-          <p class="text-sm m-0 mt-1" style="color: var(--tavern-text-secondary)">
-            将世界观设定拆解为常驻总纲与关键词动态触发词条，按优先级注入剧情上下文，并可在角色卡中设为默认世界书。
+  <div
+    class="flex flex-col lg:flex-row flex-1 min-h-0 h-full overflow-hidden"
+    style="background: var(--tavern-bg-base)"
+  >
+    <!-- Left Rail: 280px Deep Graphite Directory (Apple Notes Sidebar) -->
+    <aside
+      class="w-full lg:w-[280px] shrink-0 flex flex-col border-b lg:border-b-0 lg:border-r lg:h-full lg:min-h-0 overflow-hidden"
+      style="background: var(--tavern-bg-sidebar); border-color: var(--tavern-border-subtle)"
+      data-testid="worldbooks-list-pane"
+    >
+      <!-- Minimal Top Search + Add Button -->
+      <div
+        class="px-3.5 py-3 flex items-center gap-2 border-b shrink-0"
+        style="border-color: var(--tavern-border-subtle)"
+      >
+        <div
+          class="flex-1 min-w-0 flex items-center gap-2 h-8 px-2.5 rounded-lg border transition-colors focus-within:border-[var(--tavern-accent)]"
+          style="background: var(--tavern-bg-input); border-color: var(--tavern-border-subtle)"
+        >
+          <el-icon :size="13" class="shrink-0" style="color: var(--tavern-text-muted)">
+            <Search />
+          </el-icon>
+          <input
+            v-model="keyword"
+            type="text"
+            placeholder="搜索世界观"
+            class="w-full bg-transparent border-0 outline-none text-[13px]"
+            style="color: var(--tavern-text-primary)"
+            data-testid="worldbook-search-input"
+            @input="handleKeywordInput"
+          />
+          <button
+            v-if="hasSearch"
+            type="button"
+            class="text-[11px] bg-transparent border-0 cursor-pointer px-1"
+            style="color: var(--tavern-text-muted)"
+            @click="keyword = ''; fetchWorldbooks()"
+          >
+            ×
+          </button>
+        </div>
+
+        <button
+          type="button"
+          class="w-8 h-8 rounded-lg border-0 flex items-center justify-center shrink-0 cursor-pointer transition-colors hover:bg-[var(--tavern-bg-hover)]"
+          style="background: var(--tavern-bg-elevated); color: var(--tavern-accent)"
+          title="新建世界观"
+          data-testid="create-worldbook-btn"
+          @click="openCreateWorldbook"
+        >
+          <el-icon :size="15"><Plus /></el-icon>
+        </button>
+      </div>
+
+      <!-- Directory List -->
+      <div class="flex-1 min-h-0 max-h-60 lg:max-h-none overflow-y-auto overscroll-contain p-2 space-y-0.5">
+        <div
+          v-if="listLoading && worldbooks.length === 0"
+          class="py-10 text-center text-xs"
+          style="color: var(--tavern-text-muted)"
+        >
+          正在加载世界观...
+        </div>
+
+        <div
+          v-else-if="worldbooks.length === 0"
+          class="py-10 px-4 text-center space-y-2"
+        >
+          <p class="text-xs m-0" style="color: var(--tavern-text-muted)">
+            {{ hasSearch ? '未找到匹配的世界观' : '暂无世界观文档' }}
           </p>
         </div>
 
-        <div class="flex items-center gap-2.5 shrink-0">
-          <el-button type="primary" :icon="Plus" @click="openCreateWorldbook">
-            新建世界书
-          </el-button>
+        <article
+          v-for="wb in worldbooks"
+          :key="wb.id"
+          class="group rounded-xl px-3 py-2.5 cursor-pointer transition-colors"
+          :style="
+            selectedWorldbookId === wb.id
+              ? { background: 'var(--tavern-bg-hover)' }
+              : { background: 'transparent' }
+          "
+          :class="selectedWorldbookId === wb.id ? '' : 'hover:bg-[var(--tavern-bg-elevated)]'"
+          :data-testid="`worldbook-item-${wb.id}`"
+          @click="selectWorldbook(wb.id)"
+        >
+          <div class="flex items-start justify-between gap-2">
+            <h3
+              class="text-[13.5px] m-0 truncate leading-snug"
+              :class="selectedWorldbookId === wb.id ? 'font-semibold' : 'font-medium'"
+              :style="{
+                color:
+                  selectedWorldbookId === wb.id
+                    ? 'var(--tavern-text-primary)'
+                    : 'var(--tavern-text-primary)'
+              }"
+            >
+              {{ wb.title }}
+            </h3>
+
+            <div
+              class="flex items-center gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity"
+              @click.stop
+            >
+              <button
+                type="button"
+                class="w-6 h-6 rounded-md border-0 bg-transparent flex items-center justify-center cursor-pointer hover:bg-[var(--tavern-bg-pill)]"
+                style="color: var(--tavern-text-secondary)"
+                title="编辑世界观"
+                @click="openEditWorldbook(wb)"
+              >
+                <el-icon :size="12"><Edit /></el-icon>
+              </button>
+              <button
+                type="button"
+                class="w-6 h-6 rounded-md border-0 bg-transparent flex items-center justify-center cursor-pointer hover:bg-[var(--tavern-negative-soft)]"
+                style="color: var(--tavern-text-muted)"
+                title="删除世界观"
+                @click="handleDeleteWorldbook(wb)"
+              >
+                <el-icon :size="12"><Delete /></el-icon>
+              </button>
+            </div>
+          </div>
+
+          <p
+            class="text-[12px] m-0 mt-1 line-clamp-1 leading-relaxed"
+            style="color: var(--tavern-text-secondary)"
+          >
+            {{ wb.description || '暂无简介' }}
+          </p>
+
+          <div
+            class="mt-1.5 text-[11px] tabular-nums"
+            :style="{
+              color:
+                selectedWorldbookId === wb.id
+                  ? 'var(--tavern-accent)'
+                  : 'var(--tavern-text-muted)'
+            }"
+          >
+            {{ wb.entryCount }} 条设定
+          </div>
+        </article>
+      </div>
+    </aside>
+
+    <!-- Right Canvas: Pure Black / Pure White Apple Notes Reading & AI Expansion Canvas -->
+    <section
+      ref="entriesScrollRef"
+      class="flex-1 min-w-0 min-h-0 overflow-y-auto overscroll-contain"
+      style="background: var(--tavern-bg-base)"
+      data-testid="worldbooks-entries-pane"
+    >
+      <!-- Empty Worldbooks Canvas -->
+      <div
+        v-if="!listLoading && worldbooks.length === 0"
+        class="h-full min-h-[380px] flex flex-col items-center justify-center px-6 text-center space-y-5"
+      >
+        <div
+          class="w-12 h-12 rounded-2xl flex items-center justify-center"
+          style="background: var(--tavern-accent-soft); color: var(--tavern-accent)"
+        >
+          <el-icon :size="22"><Reading /></el-icon>
         </div>
+        <div class="space-y-2 max-w-md">
+          <h2
+            class="text-[24px] font-semibold tracking-[-0.025em] m-0"
+            style="color: var(--tavern-text-primary)"
+          >
+            {{ hasSearch ? '没有找到匹配的世界观' : '记录属于你的故事世界' }}
+          </h2>
+          <p class="text-[14px] leading-relaxed m-0" style="color: var(--tavern-text-secondary)">
+            {{
+              hasSearch
+                ? '换个关键词试试，或者新建一本世界观文档。'
+                : '用自然语言写下或让 AI 扩写背景设定，多个剧本可随时复用，聊到相关话题时自动生效。'
+            }}
+          </p>
+        </div>
+        <el-button
+          v-if="hasSearch"
+          @click="keyword = ''; fetchWorldbooks()"
+        >
+          清除搜索
+        </el-button>
+        <el-button
+          v-else
+          type="primary"
+          round
+          :icon="Plus"
+          @click="openCreateWorldbook"
+        >
+          新建第一本世界观
+        </el-button>
       </div>
 
-      <!-- Search & Tag Filters -->
+      <!-- Loading Detail -->
       <div
-        class="pt-3 border-t flex flex-col md:flex-row md:items-center gap-3"
-        style="border-color: var(--tavern-border-subtle)"
+        v-else-if="detailLoading && !selectedDetail"
+        class="h-full min-h-[320px] flex items-center justify-center text-sm"
+        style="color: var(--tavern-text-muted)"
       >
-        <el-input
-          v-model="keyword"
-          clearable
-          placeholder="搜索世界书标题、简介或标签..."
-          :prefix-icon="Search"
-          class="md:w-80!"
-          @input="handleKeywordInput"
-          @clear="fetchWorldbooks(false)"
-        />
+        正在打开世界观...
+      </div>
 
-        <div class="flex flex-wrap items-center gap-1.5 flex-1 max-h-20 overflow-y-auto">
-          <button
-            type="button"
-            class="px-3 py-1 rounded-full text-xs font-medium border cursor-pointer transition-all"
-            :style="
-              !selectedTag
-                ? {
-                    background: 'var(--tavern-accent)',
-                    borderColor: 'var(--tavern-accent)',
-                    color: '#16100a'
-                  }
-                : {
-                    background: 'transparent',
-                    borderColor: 'var(--tavern-border-subtle)',
-                    color: 'var(--tavern-text-secondary)'
-                  }
-            "
-            @click="selectTagFilter('')"
+      <!-- Selected Worldbook Reading Document -->
+      <div
+        v-else-if="selectedDetail"
+        class="max-w-[760px] mx-auto px-6 sm:px-10 py-8 sm:py-10 space-y-7"
+      >
+        <!-- Document Title & Description Header -->
+        <header class="space-y-3">
+          <div class="flex items-start justify-between gap-4">
+            <h1
+              class="text-[28px] sm:text-[32px] font-semibold tracking-[-0.025em] leading-tight m-0"
+              style="color: var(--tavern-text-primary)"
+              data-testid="worldbook-doc-title"
+            >
+              {{ selectedDetail.title }}
+            </h1>
+
+            <div class="flex items-center gap-1 pt-1 shrink-0">
+              <button
+                type="button"
+                class="h-8 px-2.5 rounded-lg border-0 bg-transparent text-[12.5px] font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors hover:bg-[var(--tavern-bg-hover)]"
+                style="color: var(--tavern-text-secondary)"
+                @click="openEditWorldbook(selectedDetail)"
+              >
+                <el-icon :size="13"><Edit /></el-icon>
+                <span>编辑</span>
+              </button>
+              <button
+                type="button"
+                class="h-8 px-2.5 rounded-lg border-0 bg-transparent text-[12.5px] font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors hover:bg-[var(--tavern-bg-hover)]"
+                style="color: var(--tavern-text-secondary)"
+                data-testid="add-manual-entry-btn"
+                @click="openCreateEntry"
+              >
+                <el-icon :size="13"><Plus /></el-icon>
+                <span>手动添加</span>
+              </button>
+            </div>
+          </div>
+
+          <p
+            v-if="selectedDetail.description"
+            class="text-[15px] leading-[1.68] m-0 whitespace-pre-wrap"
+            style="color: var(--tavern-text-secondary)"
           >
-            全部标签
-          </button>
-
-          <button
-            v-for="tag in knownTags"
-            :key="tag"
-            type="button"
-            class="px-3 py-1 rounded-full text-xs font-medium border cursor-pointer transition-all"
-            :style="
-              selectedTag === tag
-                ? {
-                    background: 'var(--tavern-accent-soft)',
-                    borderColor: 'var(--tavern-accent)',
-                    color: 'var(--tavern-accent-bright)'
-                  }
-                : {
-                    background: 'transparent',
-                    borderColor: 'var(--tavern-border-subtle)',
-                    color: 'var(--tavern-text-secondary)'
-                  }
-            "
-            @click="selectTagFilter(tag)"
+            {{ selectedDetail.description }}
+          </p>
+          <p
+            v-else
+            class="text-[14px] m-0 cursor-pointer transition-colors hover:text-[var(--tavern-text-secondary)]"
+            style="color: var(--tavern-text-muted)"
+            @click="openEditWorldbook(selectedDetail)"
           >
-            # {{ tag }}
-          </button>
+            点击添加一句话世界观简介...
+          </p>
+        </header>
 
+        <!-- Spotlight-Style One-Line AI Lore Expansion Capsule -->
+        <div
+          class="rounded-full p-1.5 pl-4 flex items-center gap-2.5 border transition-all focus-within:border-[var(--tavern-accent)]"
+          style="
+            background: var(--tavern-bg-elevated);
+            border-color: var(--tavern-border);
+            box-shadow: var(--tavern-shadow-sm);
+          "
+          data-testid="worldbook-ai-expand-bar"
+        >
+          <el-icon :size="16" class="shrink-0" style="color: var(--tavern-accent)">
+            <MagicStick />
+          </el-icon>
+          <input
+            v-model="aiPrompt"
+            type="text"
+            maxlength="500"
+            :disabled="aiExpanding"
+            placeholder="一句话让 AI 生成或扩写设定，例如：补充地下黑市诊所的潜规则..."
+            class="flex-1 min-w-0 bg-transparent border-0 outline-none text-[14px]"
+            style="color: var(--tavern-text-primary)"
+            data-testid="worldbook-ai-expand-input"
+            @keyup.enter="handleAiExpand"
+          />
           <el-button
-            v-if="hasActiveFilter"
-            link
-            size="small"
             type="primary"
-            @click="clearFilters"
+            round
+            size="default"
+            :loading="aiExpanding"
+            :disabled="!aiPrompt.trim()"
+            data-testid="worldbook-ai-expand-submit"
+            @click="handleAiExpand"
           >
-            重置筛选
+            {{ aiExpanding ? '扩写中...' : 'AI 扩写' }}
           </el-button>
+        </div>
+
+        <!-- Subtle Entries Section Divider -->
+        <div
+          class="flex items-center justify-between pt-1 pb-2 border-b text-[12px]"
+          style="border-color: var(--tavern-border-subtle); color: var(--tavern-text-muted)"
+        >
+          <span class="tabular-nums">
+            共 {{ selectedDetail.entryCount }} 条设定 · {{ selectedDetail.enabledEntryCount }} 条启用中
+          </span>
+          <span>对话涉及相关设定时将自动按需生效</span>
+        </div>
+
+        <!-- Entries Empty State -->
+        <div
+          v-if="selectedDetail.entries.length === 0"
+          class="rounded-2xl px-6 py-12 border text-center space-y-3"
+          style="background: var(--tavern-bg-elevated); border-color: var(--tavern-border-subtle)"
+        >
+          <div class="text-[15px] font-medium" style="color: var(--tavern-text-primary)">
+            这本世界观还没有设定条目
+          </div>
+          <p class="text-[13.5px] m-0 leading-relaxed" style="color: var(--tavern-text-secondary)">
+            在上方输入一句话让 AI 帮你自动扩写设定，或者手动写下第一条背景说明。
+          </p>
+          <div class="pt-1">
+            <el-button size="small" plain :icon="Plus" @click="openCreateEntry">
+              手动添加设定
+            </el-button>
+          </div>
+        </div>
+
+        <!-- Clean Solid Rounded Entry Blocks (Title + Body + Minimal iOS Switch + Hover Edit/Delete) -->
+        <div v-else class="space-y-3.5 pb-8">
+          <article
+            v-for="entry in selectedDetail.entries"
+            :key="entry.id"
+            class="group rounded-2xl px-5 py-4.5 border transition-all"
+            :class="entry.enabled ? 'opacity-100' : 'opacity-55'"
+            style="
+              background: var(--tavern-bg-elevated);
+              border-color: var(--tavern-border-subtle);
+            "
+            :data-testid="`worldbook-entry-card-${entry.id}`"
+          >
+            <div class="flex items-start justify-between gap-3">
+              <h3
+                class="text-[15.5px] font-semibold tracking-[-0.01em] m-0 leading-snug"
+                style="color: var(--tavern-text-primary)"
+              >
+                {{ entry.title }}
+              </h3>
+
+              <div class="flex items-center gap-1.5 shrink-0">
+                <div class="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                  <button
+                    type="button"
+                    class="w-7 h-7 rounded-lg border-0 bg-transparent flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--tavern-bg-hover)]"
+                    style="color: var(--tavern-text-secondary)"
+                    title="编辑设定"
+                    data-testid="entry-edit-btn"
+                    @click="openEditEntry(entry)"
+                  >
+                    <el-icon :size="13"><Edit /></el-icon>
+                  </button>
+                  <button
+                    type="button"
+                    class="w-7 h-7 rounded-lg border-0 bg-transparent flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--tavern-negative-soft)]"
+                    style="color: var(--tavern-text-muted)"
+                    title="删除设定"
+                    data-testid="entry-delete-btn"
+                    @click="handleDeleteEntry(entry)"
+                  >
+                    <el-icon :size="13"><Delete /></el-icon>
+                  </button>
+                </div>
+
+                <el-switch
+                  :model-value="entry.enabled"
+                  :loading="togglingEntryIds.has(entry.id)"
+                  size="small"
+                  :aria-label="`切换启用 ${entry.title}`"
+                  @change="(val: string | number | boolean) => handleToggleEntryEnabled(entry, val)"
+                />
+              </div>
+            </div>
+
+            <p
+              class="text-[14.5px] leading-[1.74] m-0 mt-2.5 whitespace-pre-wrap"
+              style="color: var(--tavern-text-secondary)"
+            >
+              {{ entry.content }}
+            </p>
+          </article>
         </div>
       </div>
     </section>
-
-    <!-- Loading State -->
-    <div
-      v-if="listLoading && worldbooks.length === 0"
-      class="tavern-glass rounded-2xl p-12 text-center text-sm"
-      style="color: var(--tavern-text-secondary)"
-    >
-      正在整理书架上的世界观典籍...
-    </div>
-
-    <!-- Empty Worldbooks State -->
-    <div
-      v-else-if="worldbooks.length === 0"
-      class="tavern-glass rounded-2xl p-12 text-center space-y-4"
-    >
-      <div class="w-16 h-16 mx-auto rounded-2xl flex items-center justify-center tavern-badge-gold">
-        <el-icon :size="30"><Reading /></el-icon>
-      </div>
-      <div>
-        <h3 class="text-base font-semibold m-0" style="color: var(--tavern-text-primary)">
-          {{ hasActiveFilter ? '没有匹配当前筛选条件的世界书' : '你的世界书库还是空的' }}
-        </h3>
-        <p class="text-sm m-0 mt-1.5" style="color: var(--tavern-text-secondary)">
-          {{
-            hasActiveFilter
-              ? '尝试更换关键词或清除标签筛选条件。'
-              : '点击「新建世界书」创建第一本世界观设定集，并添加常驻总纲或关键词动态触发词条。'
-          }}
-        </p>
-      </div>
-      <div class="flex items-center justify-center gap-3">
-        <el-button v-if="hasActiveFilter" @click="clearFilters">查看全部世界书</el-button>
-        <el-button v-else type="primary" :icon="Plus" @click="openCreateWorldbook">
-          新建第一本世界书
-        </el-button>
-      </div>
-    </div>
-
-    <!-- Master-Detail Independent Two-Pane Workspace -->
-    <div
-      v-else
-      class="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:flex-1 lg:min-h-0 lg:overflow-hidden"
-    >
-      <!-- Left Pane: Worldbook Shelf (independently scrollable) -->
-      <aside
-        class="lg:col-span-4 tavern-glass rounded-2xl flex flex-col lg:h-full lg:min-h-0 overflow-hidden"
-        data-testid="worldbooks-list-pane"
-      >
-        <div
-          class="px-4 py-3 border-b flex items-center justify-between gap-2 shrink-0"
-          style="border-color: var(--tavern-border-subtle)"
-        >
-          <div class="flex items-center gap-2 min-w-0">
-            <el-icon class="shrink-0" style="color: var(--tavern-accent-bright)">
-              <Collection />
-            </el-icon>
-            <span class="text-sm font-bold truncate" style="color: var(--tavern-text-primary)">
-              世界书列表
-            </span>
-          </div>
-          <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold tavern-badge-gold shrink-0">
-            {{ worldbooks.length }} 本
-          </span>
-        </div>
-
-        <div class="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 space-y-2.5">
-          <article
-            v-for="wb in worldbooks"
-            :key="wb.id"
-            class="rounded-xl p-3.5 border cursor-pointer transition-all space-y-2.5"
-            :style="
-              selectedWorldbookId === wb.id
-                ? {
-                    borderColor: 'var(--tavern-accent)',
-                    background: 'var(--tavern-surface-hover)',
-                    boxShadow: '0 0 0 1px var(--tavern-accent)'
-                  }
-                : {
-                    borderColor: 'var(--tavern-border-subtle)',
-                    background: 'var(--tavern-surface)'
-                  }
-            "
-            @click="selectWorldbook(wb.id)"
-          >
-            <div class="flex items-start justify-between gap-2">
-              <div class="min-w-0 flex-1">
-                <div class="flex items-center gap-2">
-                  <el-icon class="shrink-0" style="color: var(--tavern-accent-bright)">
-                    <Collection />
-                  </el-icon>
-                  <h3 class="text-sm font-bold m-0 truncate" style="color: var(--tavern-text-primary)">
-                    {{ wb.title }}
-                  </h3>
-                </div>
-                <p
-                  class="text-xs m-0 mt-1.5 line-clamp-2 leading-relaxed"
-                  style="color: var(--tavern-text-secondary)"
-                >
-                  {{ wb.description || '暂无简介' }}
-                </p>
-              </div>
-
-              <div class="flex items-center gap-1 shrink-0" @click.stop>
-                <el-button
-                  size="small"
-                  text
-                  :icon="Edit"
-                  title="编辑世界书"
-                  @click="openEditWorldbook(wb)"
-                />
-                <el-button
-                  size="small"
-                  text
-                  type="danger"
-                  :icon="Delete"
-                  title="删除世界书"
-                  @click="handleDeleteWorldbook(wb)"
-                />
-              </div>
-            </div>
-
-            <div v-if="wb.tags && wb.tags.length > 0" class="flex flex-wrap gap-1">
-              <span
-                v-for="tag in wb.tags.slice(0, 4)"
-                :key="tag"
-                class="px-2 py-0.5 rounded-md text-[11px]"
-                style="background: var(--tavern-accent-soft); color: var(--tavern-accent-bright)"
-              >
-                # {{ tag }}
-              </span>
-            </div>
-
-            <div
-              class="pt-2 border-t flex items-center justify-between text-[11px]"
-              style="border-color: var(--tavern-border-subtle); color: var(--tavern-text-muted)"
-            >
-              <span>共 {{ wb.entryCount }} 条词条</span>
-              <span>{{ wb.constantEntryCount }} 常驻 · {{ wb.enabledEntryCount }} 启用</span>
-            </div>
-          </article>
-        </div>
-      </aside>
-
-      <!-- Right Pane: Selected Worldbook Detail & Entries (independently scrollable) -->
-      <section
-        class="lg:col-span-8 tavern-glass rounded-2xl flex flex-col lg:h-full lg:min-h-0 overflow-hidden"
-        data-testid="worldbooks-entries-pane"
-      >
-        <div
-          v-if="detailLoading && !selectedDetail"
-          class="flex-1 flex items-center justify-center p-10 text-center text-sm"
-          style="color: var(--tavern-text-secondary)"
-        >
-          正在展开世界书词条...
-        </div>
-
-        <template v-else-if="selectedDetail">
-          <!-- Pinned Right Pane Header & Entry Filters -->
-          <div
-            class="px-5 py-3.5 border-b space-y-3 shrink-0"
-            style="border-color: var(--tavern-border-subtle)"
-          >
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-              <div class="flex flex-wrap items-center gap-2 min-w-0">
-                <h3 class="text-base font-bold m-0 truncate" style="color: var(--tavern-text-primary)">
-                  {{ selectedDetail.title }}
-                </h3>
-                <span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold tavern-badge-gold shrink-0">
-                  {{ selectedDetail.entryCount }} 条词条
-                </span>
-                <span
-                  class="px-2.5 py-0.5 rounded-full text-[11px] shrink-0"
-                  style="
-                    background: rgba(255, 255, 255, 0.05);
-                    color: var(--tavern-text-secondary);
-                    border: 1px solid var(--tavern-border-subtle);
-                  "
-                >
-                  {{ selectedDetail.constantEntryCount }} 常驻 / {{ selectedDetail.entryCount - selectedDetail.constantEntryCount }} 关键词触发
-                </span>
-              </div>
-
-              <div class="flex flex-wrap items-center gap-2 shrink-0">
-                <el-button size="small" plain :icon="Edit" @click="openEditWorldbook(selectedDetail)">
-                  编辑信息
-                </el-button>
-                <el-button type="primary" size="small" :icon="Plus" @click="openCreateEntry">
-                  新增词条
-                </el-button>
-              </div>
-            </div>
-
-            <!-- Entry Filters -->
-            <div class="flex flex-col sm:flex-row sm:items-center gap-2">
-              <el-input
-                v-model="entryKeyword"
-                clearable
-                size="small"
-                placeholder="筛选词条标题、关键词或正文..."
-                :prefix-icon="Search"
-                class="sm:w-64!"
-              />
-
-              <el-select v-model="entryModeFilter" size="small" class="sm:w-40!">
-                <el-option label="全部生效模式" value="ALL" />
-                <el-option label="常驻生效 (CONSTANT)" value="CONSTANT" />
-                <el-option label="关键词触发 (KEYWORD)" value="KEYWORD" />
-              </el-select>
-
-              <el-select v-model="entryStatusFilter" size="small" class="sm:w-32!">
-                <el-option label="全部状态" value="ALL" />
-                <el-option label="仅已启用" value="ENABLED" />
-                <el-option label="仅已停用" value="DISABLED" />
-              </el-select>
-            </div>
-          </div>
-
-          <!-- Independently Scrollable Worldbook Overview + Entries List -->
-          <div
-            ref="entriesScrollRef"
-            class="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-3"
-          >
-            <!-- Worldbook Description & Tags Summary -->
-            <div
-              class="rounded-xl px-4 py-3 border space-y-2"
-              style="
-                background: var(--tavern-surface);
-                border-color: var(--tavern-border-subtle);
-              "
-            >
-              <p
-                class="text-xs m-0 leading-relaxed whitespace-pre-wrap"
-                style="color: var(--tavern-text-secondary)"
-              >
-                {{ selectedDetail.description || '暂无世界观简介，可点击「编辑信息」补充背景说明。' }}
-              </p>
-
-              <div v-if="selectedDetail.tags.length > 0" class="flex flex-wrap gap-1.5">
-                <span
-                  v-for="tag in selectedDetail.tags"
-                  :key="tag"
-                  class="px-2 py-0.5 rounded-md text-[11px]"
-                  style="background: var(--tavern-accent-soft); color: var(--tavern-accent-bright)"
-                >
-                  # {{ tag }}
-                </span>
-              </div>
-            </div>
-
-            <!-- Entries Empty State -->
-            <div
-              v-if="selectedDetail.entries.length === 0"
-              class="rounded-xl p-10 border text-center space-y-3"
-              style="
-                background: var(--tavern-surface);
-                border-color: var(--tavern-border-subtle);
-              "
-            >
-              <div class="text-sm font-semibold" style="color: var(--tavern-text-primary)">
-                这本世界书还没有设定词条
-              </div>
-              <p class="text-xs m-0" style="color: var(--tavern-text-secondary)">
-                添加「常驻生效」词条锚定核心世界观，或添加「关键词动态触发」词条在特定话题出现时按需注入细节。
-              </p>
-              <el-button type="primary" size="small" :icon="Plus" @click="openCreateEntry">
-                添加第一条词条
-              </el-button>
-            </div>
-
-            <div
-              v-else-if="filteredEntries.length === 0"
-              class="rounded-xl p-8 border text-center text-sm"
-              style="
-                background: var(--tavern-surface);
-                border-color: var(--tavern-border-subtle);
-                color: var(--tavern-text-secondary);
-              "
-            >
-              没有符合当前筛选条件的设定词条。
-            </div>
-
-            <!-- Entries List (sorted by priority DESC, id ASC) -->
-            <template v-else>
-              <article
-                v-for="entry in filteredEntries"
-                :key="entry.id"
-                class="rounded-xl p-4 border space-y-3 transition-opacity"
-                :class="entry.enabled ? 'opacity-100' : 'opacity-65'"
-                style="
-                  background: var(--tavern-surface);
-                  border-color: var(--tavern-border-subtle);
-                "
-              >
-                <div class="flex flex-wrap items-start justify-between gap-3">
-                  <div class="min-w-0 flex-1 space-y-1.5">
-                    <div class="flex flex-wrap items-center gap-2">
-                      <h4 class="text-sm font-bold m-0" style="color: var(--tavern-text-primary)">
-                        {{ entry.title }}
-                      </h4>
-
-                      <span
-                        v-if="entry.triggerMode === 'CONSTANT'"
-                        class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold tavern-badge-gold"
-                      >
-                        <el-icon :size="11"><Star /></el-icon>
-                        常驻生效
-                      </span>
-                      <span
-                        v-else
-                        class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold tavern-badge-keyword"
-                      >
-                        <el-icon :size="11"><Key /></el-icon>
-                        关键词触发
-                      </span>
-
-                      <span
-                        class="px-2 py-0.5 rounded-full text-[11px] font-mono"
-                        style="
-                          background: rgba(255, 255, 255, 0.05);
-                          color: var(--tavern-text-secondary);
-                          border: 1px solid var(--tavern-border-subtle);
-                        "
-                      >
-                        优先级 {{ entry.priority }}
-                      </span>
-                    </div>
-
-                    <!-- Trigger Keywords -->
-                    <div
-                      v-if="entry.triggerMode === 'KEYWORD' && entry.keywords.length > 0"
-                      class="flex flex-wrap items-center gap-1.5 pt-0.5"
-                    >
-                      <span class="text-[11px]" style="color: var(--tavern-text-muted)">触发词：</span>
-                      <span
-                        v-for="kw in entry.keywords"
-                        :key="kw"
-                        class="px-2 py-0.5 rounded-md text-[11px]"
-                        style="
-                          background: var(--tavern-accent-soft);
-                          color: var(--tavern-accent-bright);
-                        "
-                      >
-                        {{ kw }}
-                      </span>
-                    </div>
-                  </div>
-
-                  <!-- Right Controls: Enabled Switch + Edit + Delete -->
-                  <div class="flex items-center gap-2 shrink-0">
-                    <el-switch
-                      :model-value="entry.enabled"
-                      :loading="togglingEntryIds.has(entry.id)"
-                      size="small"
-                      inline-prompt
-                      active-text="启"
-                      inactive-text="停"
-                      @change="(val: string | number | boolean) => handleToggleEntryEnabled(entry, val)"
-                    />
-                    <el-button size="small" plain :icon="Edit" @click="openEditEntry(entry)">
-                      编辑
-                    </el-button>
-                    <el-button
-                      size="small"
-                      type="danger"
-                      plain
-                      :icon="Delete"
-                      @click="handleDeleteEntry(entry)"
-                    >
-                      删除
-                    </el-button>
-                  </div>
-                </div>
-
-                <!-- Entry Content -->
-                <p
-                  class="text-xs leading-relaxed m-0 whitespace-pre-wrap rounded-xl p-3 border"
-                  style="
-                    background: var(--tavern-surface-strong);
-                    border-color: var(--tavern-border-subtle);
-                    color: var(--tavern-text-secondary);
-                  "
-                >
-                  {{ entry.content }}
-                </p>
-              </article>
-            </template>
-          </div>
-        </template>
-      </section>
-    </div>
 
     <!-- Worldbook Create / Edit Dialog -->
     <WorldbookEditorDialog
@@ -772,7 +651,7 @@ onBeforeUnmount(() => {
       @saved="handleWorldbookSaved"
     />
 
-    <!-- Entry Create / Edit Dialog -->
+    <!-- Entry Create / Edit Dialog (Simplified: Title + Content + Enabled only) -->
     <WorldbookEntryDialog
       v-model:visible="entryDialogVisible"
       :worldbook-id="selectedWorldbookId"

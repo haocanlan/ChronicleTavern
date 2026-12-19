@@ -230,15 +230,15 @@ class ChatWorkbenchIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void worldbookDynamicMountEntryTogglesAndKeywordMatching() throws Exception {
+    void worldbookDynamicMountKeywordMatchingAndEntryOverrideEndpointRemoved() throws Exception {
         TestUserSession user = registerUser("wb_chat_user", "pass1234", "设定学家");
         WireMockServer wm = startWireMock();
         Long wmModelId = createWireMockModel(user, "WB WireMock", wm.baseUrl() + "/v1", "sk-wb-key-123456", "gpt-wb");
 
         Long wb1Id = createWorldbook(user, "主世界书·酒馆编年", "默认绑定世界书");
         Long e1Const = createWorldbookEntry(user, wb1Id, "酒馆铁律", "CONSTANT", List.of(), "CONSTANT_ENTRY_ONE_TAVERN_RULE", 100, true);
-        Long e2Kw = createWorldbookEntry(user, wb1Id, "黑鸦密信", "KEYWORD", List.of("黑鸦", "密信"), "KEYWORD_ENTRY_TWO_RAVEN_LETTER", 90, true);
-        Long e3OffConst = createWorldbookEntry(user, wb1Id, "隐藏暗门", "CONSTANT", List.of(), "CONSTANT_ENTRY_THREE_SECRET_DOOR", 80, false);
+        createWorldbookEntry(user, wb1Id, "黑鸦密信", "KEYWORD", List.of("黑鸦", "密信"), "KEYWORD_ENTRY_TWO_RAVEN_LETTER", 90, true);
+        createWorldbookEntry(user, wb1Id, "隐藏暗门", "CONSTANT", List.of(), "CONSTANT_ENTRY_THREE_SECRET_DOOR", 80, false);
 
         Long wb2Id = createWorldbook(user, "外挂世界书·北境传说", "临时挂载世界书");
         createWorldbookEntry(user, wb2Id, "北境霜律", "CONSTANT", List.of(), "CONSTANT_ENTRY_FOUR_FROST_LAW", 95, true);
@@ -256,13 +256,29 @@ class ChatWorkbenchIntegrationTest extends AbstractIntegrationTest {
 
         Long sessionId = createSession(user, characterId, null, wmModelId);
 
+        // Verify session-level single entry override endpoint is completely removed (HTTP 404)
+        mockMvc.perform(patch("/api/chat/sessions/{id}/worldbooks/entries/{entryId}", sessionId, e1Const)
+                        .header("Authorization", user.bearerHeader())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("enabled", false))))
+                .andExpect(status().isNotFound());
+
+        // Verify worldbookBindings no longer exposes entryOverrides and entries use direct enabled flag
+        mockMvc.perform(get("/api/chat/sessions/{id}", sessionId)
+                        .header("Authorization", user.bearerHeader()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.worldbookBindings.mountedWorldbookIds[0]").value(wb1Id))
+                .andExpect(jsonPath("$.data.worldbookBindings.entryOverrides").doesNotExist())
+                .andExpect(jsonPath("$.data.mountedWorldbooks[0].entries[0].enabled").value(true))
+                .andExpect(jsonPath("$.data.mountedWorldbooks[0].entries[0].overridden").doesNotExist());
+
         wm.stubFor(WireMock.post(WireMock.urlEqualTo("/v1/chat/completions"))
                 .willReturn(WireMock.aResponse()
                         .withStatus(200)
                         .withHeader("Content-Type", "text/event-stream; charset=UTF-8")
                         .withBody(buildOpenAiSseBody(List.of("罗兰微微颔首，", "神情若有所思。")))));
 
-        // Turn 1: Only WB1 mounted, no keyword mentioned -> only e1Const injected
+        // Turn 1: Only WB1 mounted, no keyword mentioned -> only enabled CONSTANT e1Const injected (disabled e3OffConst excluded)
         List<SseEventRecord> turn1Events = performChatStream(user, sessionId, Map.of("content", "今天天气不错。"));
         JsonNode turn1Done = objectMapper.readTree(findSingleEvent(turn1Events, "done").data());
         assertThat(turn1Done.path("matchedWorldbookEntries")).hasSize(1);
@@ -274,7 +290,7 @@ class ChatWorkbenchIntegrationTest extends AbstractIntegrationTest {
         assertThat(turn1System).doesNotContain("CONSTANT_ENTRY_THREE_SECRET_DOOR");
         assertThat(turn1System).doesNotContain("CONSTANT_ENTRY_FOUR_FROST_LAW");
 
-        // Dynamically mount WB2, disable e1Const at session level, enable e3OffConst at session level
+        // Dynamically mount WB2 via lightweight session worldbooks binding
         mockMvc.perform(put("/api/chat/sessions/{id}/worldbooks", sessionId)
                         .header("Authorization", user.bearerHeader())
                         .contentType(MediaType.APPLICATION_JSON)
@@ -284,28 +300,7 @@ class ChatWorkbenchIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.mountedWorldbooks.length()").value(2));
 
-        mockMvc.perform(patch("/api/chat/sessions/{id}/worldbooks/entries/{entryId}", sessionId, e1Const)
-                        .header("Authorization", user.bearerHeader())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("enabled", false))))
-                .andExpect(status().isOk());
-
-        mockMvc.perform(patch("/api/chat/sessions/{id}/worldbooks/entries/{entryId}", sessionId, e3OffConst)
-                        .header("Authorization", user.bearerHeader())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("enabled", true))))
-                .andExpect(status().isOk());
-
-        // Verify global WB1 entry defaults were NOT mutated by session-level toggles
-        mockMvc.perform(get("/api/worldbooks/{id}", wb1Id)
-                        .header("Authorization", user.bearerHeader()))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.entries[0].id").value(e1Const))
-                .andExpect(jsonPath("$.data.entries[0].enabled").value(true))
-                .andExpect(jsonPath("$.data.entries[2].id").value(e3OffConst))
-                .andExpect(jsonPath("$.data.entries[2].enabled").value(false));
-
-        // Turn 2: Mention keywords "黑鸦" and "星霜剑" -> e3OffConst + e4Const + e2Kw + e5Kw injected; e1Const excluded!
+        // Turn 2: Mention keywords "黑鸦" and "星霜剑" -> e1Const + e4Const + e2Kw + e5Kw injected; disabled e3OffConst excluded
         wm.resetRequests();
         List<SseEventRecord> turn2Events = performChatStream(user, sessionId, Map.of(
                 "content", "我刚刚收到了黑鸦送来的消息，里面提到了失落的星霜剑！"
@@ -314,16 +309,16 @@ class ChatWorkbenchIntegrationTest extends AbstractIntegrationTest {
         assertThat(turn2Done.path("matchedWorldbookEntries")).hasSize(4);
 
         String turn2System = extractLastWireMockSystemPrompt(wm);
-        assertThat(turn2System).doesNotContain("CONSTANT_ENTRY_ONE_TAVERN_RULE");
+        assertThat(turn2System).contains("CONSTANT_ENTRY_ONE_TAVERN_RULE");
         assertThat(turn2System).contains("CONSTANT_ENTRY_FOUR_FROST_LAW");
-        assertThat(turn2System).contains("CONSTANT_ENTRY_THREE_SECRET_DOOR");
+        assertThat(turn2System).doesNotContain("CONSTANT_ENTRY_THREE_SECRET_DOOR");
         assertThat(turn2System).contains("KEYWORD_ENTRY_TWO_RAVEN_LETTER");
         assertThat(turn2System).contains("KEYWORD_ENTRY_FIVE_STARFROST_SWORD");
 
         // Verify CONSTANT entries appear before KEYWORD entries in priority order
+        assertThat(turn2System.indexOf("CONSTANT_ENTRY_ONE_TAVERN_RULE"))
+                .isLessThan(turn2System.indexOf("CONSTANT_ENTRY_FOUR_FROST_LAW"));
         assertThat(turn2System.indexOf("CONSTANT_ENTRY_FOUR_FROST_LAW"))
-                .isLessThan(turn2System.indexOf("CONSTANT_ENTRY_THREE_SECRET_DOOR"));
-        assertThat(turn2System.indexOf("CONSTANT_ENTRY_THREE_SECRET_DOOR"))
                 .isLessThan(turn2System.indexOf("KEYWORD_ENTRY_TWO_RAVEN_LETTER"));
         assertThat(turn2System.indexOf("KEYWORD_ENTRY_TWO_RAVEN_LETTER"))
                 .isLessThan(turn2System.indexOf("KEYWORD_ENTRY_FIVE_STARFROST_SWORD"));
@@ -343,7 +338,7 @@ class ChatWorkbenchIntegrationTest extends AbstractIntegrationTest {
         String turn3System = extractLastWireMockSystemPrompt(wm);
         assertThat(turn3System).doesNotContain("CONSTANT_ENTRY_FOUR_FROST_LAW");
         assertThat(turn3System).doesNotContain("KEYWORD_ENTRY_FIVE_STARFROST_SWORD");
-        assertThat(turn3System).contains("CONSTANT_ENTRY_THREE_SECRET_DOOR");
+        assertThat(turn3System).contains("CONSTANT_ENTRY_ONE_TAVERN_RULE");
     }
 
     @Test

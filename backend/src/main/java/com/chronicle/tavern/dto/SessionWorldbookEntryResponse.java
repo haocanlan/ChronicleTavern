@@ -10,8 +10,6 @@ public record SessionWorldbookEntryResponse(
         List<String> keywords,
         String content,
         int priority,
-        boolean defaultEnabled,
-        boolean effectiveEnabled,
-        boolean overridden
+        boolean enabled
 ) {
 }

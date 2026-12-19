@@ -37,6 +37,11 @@ public class LlmGatewayRouter implements LlmGateway {
     }
 
     @Override
+    public String generateWorldbookEntriesRaw(ModelConfig config, LlmWorldbookExpandRequest request) {
+        return openAiCompatibleLlmProvider.generateWorldbookEntriesRaw(config, request);
+    }
+
+    @Override
     public String polishStoryReport(ModelConfig config, LlmStoryPolishRequest request) {
         return openAiCompatibleLlmProvider.polishStoryReport(config, request);
     }
