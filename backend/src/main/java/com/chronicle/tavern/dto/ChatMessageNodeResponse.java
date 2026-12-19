@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 public record ChatMessageNodeResponse(
         Long id,
@@ -18,6 +19,10 @@ public record ChatMessageNodeResponse(
         JsonNode rpgStateSnapshot,
         JsonNode rpgStateDelta,
         int siblingOrder,
+        int siblingIndex,
+        int siblingCount,
+        List<Long> siblingIds,
+        int childCount,
         @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
         LocalDateTime createdAt
 ) {

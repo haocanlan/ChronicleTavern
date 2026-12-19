@@ -17,6 +17,7 @@ import jakarta.annotation.PreDestroy;
 import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -24,6 +25,8 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.io.IOException;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -31,6 +34,7 @@ import java.util.UUID;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 
 @RestController
 @RequestMapping("/api/chat/sessions")
@@ -158,16 +162,156 @@ public class ChatController {
         return ApiResponse.ok(chatService.stopActiveStream(id, userId, streamId));
     }
 
+    @GetMapping("/{id}/tree")
+    public ApiResponse<ChatTreeResponse> getSessionTree(@PathVariable("id") Long id) {
+        Long userId = CurrentUserContext.requireUserId();
+        return ApiResponse.ok(chatService.getSessionTree(id, userId));
+    }
+
+    @PostMapping("/{id}/nodes/{nodeId}/checkout")
+    public ApiResponse<ChatSessionDetailResponse> checkoutNode(
+            @PathVariable("id") Long id,
+            @PathVariable("nodeId") Long nodeId,
+            @RequestBody(required = false) CheckoutNodeRequest request
+    ) {
+        Long userId = CurrentUserContext.requireUserId();
+        boolean followToLeaf = request != null && Boolean.TRUE.equals(request.getFollowToLeaf());
+        return ApiResponse.ok("时空跳转成功", chatService.checkoutNode(id, nodeId, userId, followToLeaf));
+    }
+
+    @PatchMapping("/{id}/nodes/{nodeId}")
+    public ApiResponse<ChatMessageNodeResponse> updateNodeLabel(
+            @PathVariable("id") Long id,
+            @PathVariable("nodeId") Long nodeId,
+            @Valid @RequestBody UpdateChatNodeRequest request
+    ) {
+        Long userId = CurrentUserContext.requireUserId();
+        return ApiResponse.ok("分支标签已更新", chatService.updateNodeLabel(id, nodeId, userId, request));
+    }
+
+    @GetMapping("/{id}/nodes/{nodeId}/delete-preview")
+    public ApiResponse<DeleteBranchPreviewResponse> previewDeleteBranch(
+            @PathVariable("id") Long id,
+            @PathVariable("nodeId") Long nodeId
+    ) {
+        Long userId = CurrentUserContext.requireUserId();
+        return ApiResponse.ok(chatService.previewDeleteBranch(id, nodeId, userId));
+    }
+
+    @DeleteMapping("/{id}/nodes/{nodeId}")
+    public ApiResponse<DeleteBranchResponse> deleteBranch(
+            @PathVariable("id") Long id,
+            @PathVariable("nodeId") Long nodeId
+    ) {
+        Long userId = CurrentUserContext.requireUserId();
+        return ApiResponse.ok("分支子树已删除", chatService.deleteBranch(id, nodeId, userId));
+    }
+
+    @PostMapping("/{id}/nodes/{nodeId}/edit-fork")
+    public ApiResponse<ChatSessionDetailResponse> editForkAssistantNode(
+            @PathVariable("id") Long id,
+            @PathVariable("nodeId") Long nodeId,
+            @Valid @RequestBody EditForkNodeRequest request
+    ) {
+        Long userId = CurrentUserContext.requireUserId();
+        return ApiResponse.ok("已创建编辑后的平行分支", chatService.editForkAssistantNode(id, nodeId, userId, request));
+    }
+
+    @PostMapping("/{id}/export/markdown/preview")
+    public ApiResponse<ExportMarkdownResponse> previewMarkdownExport(
+            @PathVariable("id") Long id,
+            @RequestBody(required = false) ExportMarkdownRequest request
+    ) {
+        Long userId = CurrentUserContext.requireUserId();
+        return ApiResponse.ok(chatService.exportMarkdownReport(id, userId, request));
+    }
+
+    @PostMapping("/{id}/export/markdown")
+    public ResponseEntity<byte[]> exportMarkdown(
+            @PathVariable("id") Long id,
+            @RequestBody(required = false) ExportMarkdownRequest request
+    ) {
+        Long userId = CurrentUserContext.requireUserId();
+        ExportMarkdownResponse export = chatService.exportMarkdownReport(id, userId, request);
+        byte[] bytes = export.markdown().getBytes(StandardCharsets.UTF_8);
+        return ResponseEntity.ok()
+                .contentType(new MediaType("text", "markdown", StandardCharsets.UTF_8))
+                .header(HttpHeaders.CONTENT_DISPOSITION, buildMarkdownContentDisposition(export.filename()))
+                .header("X-Export-Polished", String.valueOf(export.polished()))
+                .body(bytes);
+    }
+
     @PostMapping(value = "/{id}/messages/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter streamMessage(
             @PathVariable("id") Long sessionId,
             @Valid @RequestBody SendChatMessageRequest request
     ) {
         Long userId = CurrentUserContext.requireUserId();
+        return launchStreamingTurn(
+                sessionId,
+                userId,
+                request.getStreamId(),
+                () -> chatService.prepareStreamTurn(sessionId, userId, request)
+        );
+    }
+
+    @PostMapping(value = "/{id}/nodes/{nodeId}/fork/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter forkFromNodeStream(
+            @PathVariable("id") Long sessionId,
+            @PathVariable("nodeId") Long nodeId,
+            @Valid @RequestBody SendChatMessageRequest request
+    ) {
+        Long userId = CurrentUserContext.requireUserId();
+        request.setParentNodeId(nodeId);
+        return launchStreamingTurn(
+                sessionId,
+                userId,
+                request.getStreamId(),
+                () -> chatService.prepareStreamTurn(sessionId, userId, request)
+        );
+    }
+
+    @PostMapping(value = "/{id}/nodes/{nodeId}/regenerate/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter regenerateNodeStream(
+            @PathVariable("id") Long sessionId,
+            @PathVariable("nodeId") Long nodeId,
+            @Valid @RequestBody(required = false) RegenerateNodeRequest request
+    ) {
+        Long userId = CurrentUserContext.requireUserId();
+        RegenerateNodeRequest effectiveReq = request != null ? request : new RegenerateNodeRequest();
+        return launchStreamingTurn(
+                sessionId,
+                userId,
+                effectiveReq.getStreamId(),
+                () -> chatService.prepareRegenerateTurn(sessionId, nodeId, userId, effectiveReq)
+        );
+    }
+
+    @PostMapping(value = "/{id}/nodes/{nodeId}/edit-fork/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter editForkNodeStream(
+            @PathVariable("id") Long sessionId,
+            @PathVariable("nodeId") Long nodeId,
+            @Valid @RequestBody EditForkNodeRequest request
+    ) {
+        Long userId = CurrentUserContext.requireUserId();
+        return launchStreamingTurn(
+                sessionId,
+                userId,
+                request.getStreamId(),
+                () -> chatService.prepareEditForkStreamTurn(sessionId, nodeId, userId, request)
+        );
+    }
+
+    private SseEmitter launchStreamingTurn(
+            Long sessionId,
+            Long userId,
+            String requestedStreamId,
+            Supplier<ChatService.PreparedChatTurn> turnPreparer
+    ) {
         chatService.verifySessionOwnershipForStream(sessionId, userId);
 
-        String streamId = (request.getStreamId() != null && !request.getStreamId().isBlank())
-                ? request.getStreamId().trim()
+        String streamId = (requestedStreamId != null && !requestedStreamId.isBlank())
+                ? requestedStreamId.trim()
                 : UUID.randomUUID().toString();
 
         ChatStreamRegistry.ActiveStreamHandle handle = new ChatStreamRegistry.ActiveStreamHandle(
@@ -181,7 +325,7 @@ public class ChatController {
 
         ChatService.PreparedChatTurn turn;
         try {
-            turn = chatService.prepareStreamTurn(sessionId, userId, request);
+            turn = turnPreparer.get();
         } catch (RuntimeException ex) {
             chatStreamRegistry.unregister(handle);
             handle.markFinished(ChatService.STATUS_ERROR, null);
@@ -254,7 +398,8 @@ public class ChatController {
                         turn.assembledPrompt().messages(),
                         turn.character().getName(),
                         parseJsonOrNull(turn.character().getRpgSchemaJson()),
-                        rpgStateEngineService.snapshotToMap(turn.inheritedSnapshot())
+                        rpgStateEngineService.snapshotToMap(turn.inheritedSnapshot()),
+                        turn.variationIndex()
                 );
 
                 llmGateway.streamChat(
@@ -295,7 +440,8 @@ public class ChatController {
                                 ChatService.STATUS_INTERRUPTED,
                                 turn.modelConfig().getModelName(),
                                 turn.inheritedRpgStateSnapshotJson(),
-                                null
+                                null,
+                                turn.assistantBranchLabel()
                         );
                     }
                 } else if (streamFailed) {
@@ -309,7 +455,8 @@ public class ChatController {
                                 ChatService.STATUS_INTERRUPTED,
                                 turn.modelConfig().getModelName(),
                                 turn.inheritedRpgStateSnapshotJson(),
-                                null
+                                null,
+                                turn.assistantBranchLabel()
                         );
                     }
                 } else {
@@ -353,7 +500,8 @@ public class ChatController {
                             ChatService.STATUS_COMPLETED,
                             turn.modelConfig().getModelName(),
                             nextSnapshotJson,
-                            nextDeltaJson
+                            nextDeltaJson,
+                            turn.assistantBranchLabel()
                     );
                 }
             } catch (Exception persistEx) {
@@ -492,6 +640,22 @@ public class ChatController {
         } catch (IllegalStateException ex) {
             log.debug("SSE emitter already completed: {}", ex.getMessage());
         }
+    }
+
+    private String buildMarkdownContentDisposition(String rawFilename) {
+        String base = (rawFilename == null || rawFilename.isBlank()) ? "chronicle-story.md" : rawFilename.trim();
+        if (!base.toLowerCase().endsWith(".md")) {
+            base = base + ".md";
+        }
+        String stem = base.substring(0, base.length() - 3);
+        String asciiSafe = stem.replaceAll("[^a-zA-Z0-9._-]", "_")
+                .replaceAll("_+", "_")
+                .replaceAll("^_+|_+$", "");
+        if (asciiSafe.isEmpty()) {
+            asciiSafe = "chronicle-story";
+        }
+        String encoded = URLEncoder.encode(base, StandardCharsets.UTF_8).replace("+", "%20");
+        return "attachment; filename=\"" + asciiSafe + ".md\"; filename*=UTF-8''" + encoded;
     }
 
     private JsonNode parseJsonOrNull(String json) {

@@ -105,7 +105,75 @@ export interface ChatMessageNode {
   rpgStateSnapshot: RpgStateSnapshot | null
   rpgStateDelta: RpgStateDelta | null
   siblingOrder: number
+  siblingIndex: number
+  siblingCount: number
+  siblingIds: number[]
+  childCount: number
   createdAt: string
+}
+
+export interface ChatTreeNode extends ChatMessageNode {
+  depth: number
+  onActivePath: boolean
+  isCurrent: boolean
+}
+
+export interface ChatTreeEdge {
+  id: string
+  source: number
+  target: number
+  onActivePath: boolean
+}
+
+export interface ChatTreeResponse {
+  sessionId: number
+  sessionTitle: string
+  rootNodeId: number | null
+  currentNodeId: number | null
+  totalNodes: number
+  branchCount: number
+  activePathNodeIds: number[]
+  nodes: ChatTreeNode[]
+  edges: ChatTreeEdge[]
+}
+
+export interface DeleteBranchPreview {
+  nodeId: number
+  parentId: number | null
+  canDelete: boolean
+  reason: string | null
+  totalNodesToDelete: number
+  userMessageCount: number
+  assistantMessageCount: number
+  turnCountToDelete: number
+  affectsCurrentNode: boolean
+  fallbackNodeId: number | null
+}
+
+export interface DeleteBranchResponse {
+  deletedNodeId: number
+  deletedNodeCount: number
+  deletedTurnCount: number
+  pointerRolledBack: boolean
+  newCurrentNodeId: number | null
+  sessionDetail: ChatSessionDetail
+}
+
+export interface ExportMarkdownPayload {
+  polishWithAi?: boolean
+  modelConfigId?: number | null
+  targetNodeId?: number | null
+  includeRpgSummary?: boolean
+}
+
+export interface ExportMarkdownResponse {
+  filename: string
+  markdown: string
+  polished: boolean
+  modelName: string | null
+  messageCount: number
+  turnCount: number
+  milestoneCount: number
 }
 
 export interface ChatSessionSummary {
@@ -172,6 +240,21 @@ export interface SendChatMessagePayload {
   content: string
   streamId?: string
   contextTokenBudget?: number
+  parentNodeId?: number | null
+  branchLabel?: string | null
+}
+
+export interface RegenerateNodePayload {
+  streamId?: string
+  contextTokenBudget?: number
+  branchLabel?: string | null
+}
+
+export interface EditForkNodePayload {
+  content: string
+  streamId?: string
+  contextTokenBudget?: number
+  branchLabel?: string | null
 }
 
 export interface ChatStreamStartEvent {

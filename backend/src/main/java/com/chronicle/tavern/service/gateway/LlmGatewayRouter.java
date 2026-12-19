@@ -58,4 +58,12 @@ public class LlmGatewayRouter implements LlmGateway {
         }
         return openAiCompatibleLlmProvider.polishWorkshopField(config, request);
     }
+
+    @Override
+    public String polishStoryReport(ModelConfig config, LlmStoryPolishRequest request) {
+        if (config != null && Boolean.TRUE.equals(config.getIsBuiltinMock())) {
+            return demoMockLlmProvider.polishStoryReport(config, request);
+        }
+        return openAiCompatibleLlmProvider.polishStoryReport(config, request);
+    }
 }

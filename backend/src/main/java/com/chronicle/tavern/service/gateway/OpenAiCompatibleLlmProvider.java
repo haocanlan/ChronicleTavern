@@ -434,6 +434,47 @@ public class OpenAiCompatibleLlmProvider {
         return invokeCompletion(config, messages, false, "调用上游模型润色字段失败");
     }
 
+    public String polishStoryReport(ModelConfig config, LlmStoryPolishRequest request) {
+        String title = request != null && request.sessionTitle() != null && !request.sessionTitle().isBlank()
+                ? request.sessionTitle().trim()
+                : "编年史酒馆剧情战报";
+        String charName = request != null && request.characterName() != null && !request.characterName().isBlank()
+                ? request.characterName().trim()
+                : "酒馆角色";
+        String playerName = request != null && request.playerName() != null && !request.playerName().isBlank()
+                ? request.playerName().trim()
+                : "旅人";
+        String rawMarkdown = request != null && request.rawMarkdown() != null ? request.rawMarkdown() : "";
+        List<String> milestones = request != null && request.unlockedMilestoneTitles() != null
+                ? request.unlockedMilestoneTitles()
+                : List.of();
+
+        String systemPrompt = "你是 ChronicleTavern（编年史酒馆）的轻小说编纂与战报润色师。"
+                + "请将给定的角色扮演对话主线整理为排版优美、具有轻小说质感的 Markdown 剧情战报。"
+                + "硬性要求：\n"
+                + "1. 完整保留每一轮关键对话内容、RPG 数值结果与所有已解锁里程碑，不得捏造未发生的剧情或删改核心台词；\n"
+                + "2. 为故事合理划分章节并补充富有文学感的章节标题（如 `## 第一章 · ...`）；\n"
+                + "3. 在关键场景切换处补充简洁雅致的过渡旁白（使用斜体或引用块），增强叙事连贯性；\n"
+                + "4. 直接输出规范 Markdown 正文，不要在最外层包裹 ```markdown 代码块。";
+
+        StringBuilder userPrompt = new StringBuilder();
+        userPrompt.append("战报标题：").append(title).append("\n");
+        userPrompt.append("登场角色：").append(charName).append("、").append(playerName).append("\n");
+        if (!milestones.isEmpty()) {
+            userPrompt.append("本线已解锁里程碑（务必保留并高亮呈现）：").append(String.join("；", milestones)).append("\n");
+        }
+        userPrompt.append("\n以下为原始主线 Markdown 战报草稿，请进行轻小说化章节编排与过渡旁白润色：\n\n");
+        userPrompt.append(rawMarkdown);
+
+        List<Map<String, String>> messages = List.of(
+                Map.of("role", "system", "content", systemPrompt),
+                Map.of("role", "user", "content", userPrompt.toString())
+        );
+
+        String raw = invokeCompletion(config, messages, false, "调用上游模型润色战报失败");
+        return stripMarkdownFences(raw);
+    }
+
     private String buildWorkshopGenerateSystemPrompt(String templateKey, RpgTemplatePreset template) {
         StringBuilder sb = new StringBuilder();
         sb.append("你是 ChronicleTavern（编年史酒馆）的 AI 灵感工坊架构师。");

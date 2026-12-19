@@ -50,16 +50,42 @@ public class DemoMockLlmProvider {
         String snippet = abbreviate(sanitizeMarkers(lastUserMessage), 36);
 
         boolean hasUnlockedHiddenPersona = hasHiddenPersonaInSystemPrompt(request);
-        List<String> chunks = new ArrayList<>(List.of(
-                "*酒馆壁炉里的松木轻轻噼啪作响，*",
-                characterName + "抬起眼眸望向你，杯沿琥珀色的微光映在眉梢。\n\n",
-                "「你刚才提到的『" + snippet + "』，",
-                "倒让我想起了旧日手记里的一段往事。」\n\n"
-        ));
-        if (hasUnlockedHiddenPersona) {
-            chunks.add("「既然我们已经走到这一步，我也愿意向你敞开那段尘封的心事。」\n\n");
+        int variation = request != null ? Math.max(0, request.variationIndex()) : 0;
+        List<String> chunks;
+        if (variation == 0) {
+            chunks = new ArrayList<>(List.of(
+                    "*酒馆壁炉里的松木轻轻噼啪作响，*",
+                    characterName + "抬起眼眸望向你，杯沿琥珀色的微光映在眉梢。\n\n",
+                    "「你刚才提到的『" + snippet + "』，",
+                    "倒让我想起了旧日手记里的一段往事。」\n\n"
+            ));
+            if (hasUnlockedHiddenPersona) {
+                chunks.add("「既然我们已经走到这一步，我也愿意向你敞开那段尘封的心事。」\n\n");
+            }
+            chunks.add("*话音落下时，木桌上的黄铜风铃微不可察地晃了一下。*");
+        } else if (variation % 2 == 1) {
+            chunks = new ArrayList<>(List.of(
+                    "*窗外夜雨渐密，油灯灯芯轻轻跳动，*",
+                    characterName + "将手边的怀表缓缓合上，换了一种更耐人寻味的目光注视着你（平行演绎 #" + (variation + 1) + "）。\n\n",
+                    "「关于『" + snippet + "』，若换一个角度来看，",
+                    "或许命运早已为我们埋下了截然不同的伏笔。」\n\n"
+            ));
+            if (hasUnlockedHiddenPersona) {
+                chunks.add("「也罢，既然你已赢得我的信赖，这另一重真相我便不再隐瞒。」\n\n");
+            }
+            chunks.add("*酒馆深处传来低沉的钟声，仿佛宣告一条全新的时间线悄然展开。*");
+        } else {
+            chunks = new ArrayList<>(List.of(
+                    "*暖金色的烛影在杯壁间流转，*",
+                    characterName + "微微前倾身子，声线压低了几分（平行演绎 #" + (variation + 1) + "）。\n\n",
+                    "「你说的『" + snippet + "』很有意思——",
+                    "如果此刻我们做出不同的抉择，结局又会走向何方呢？」\n\n"
+            ));
+            if (hasUnlockedHiddenPersona) {
+                chunks.add("「别担心，无论哪条时间线，你都是我最愿意托付秘密的人。」\n\n");
+            }
+            chunks.add("*微风拂过雕花木窗，案上的羊皮卷轻轻翻动了一页。*");
         }
-        chunks.add("*话音落下时，木桌上的黄铜风铃微不可察地晃了一下。*");
 
         long delayMs = properties != null && properties.getLlm() != null
                 ? Math.max(0L, properties.getLlm().getMockChunkDelayMs())
@@ -355,6 +381,86 @@ public class DemoMockLlmProvider {
         }
         String base = current.isEmpty() ? "围绕「" + charName + "」的设定内容。" : current;
         return base + " 经过细节润色后，人物动机与画面质感更加凝练鲜明，兼顾氛围沉浸感与后续剧情延展空间。" + instructionSuffix;
+    }
+
+    public String polishStoryReport(ModelConfig config, LlmStoryPolishRequest request) {
+        String title = request != null && request.sessionTitle() != null && !request.sessionTitle().isBlank()
+                ? request.sessionTitle().trim()
+                : "编年史酒馆剧情战报";
+        String charName = request != null && request.characterName() != null && !request.characterName().isBlank()
+                ? request.characterName().trim()
+                : "酒馆角色";
+        String playerName = request != null && request.playerName() != null && !request.playerName().isBlank()
+                ? request.playerName().trim()
+                : "旅人";
+        String rawMarkdown = request != null && request.rawMarkdown() != null ? request.rawMarkdown().trim() : "";
+        List<String> milestones = request != null && request.unlockedMilestoneTitles() != null
+                ? request.unlockedMilestoneTitles()
+                : List.of();
+
+        String[] chapterTitles = {
+                "第一章 · 琥珀灯火下的初逢",
+                "第二章 · 微澜暗涌的试探",
+                "第三章 · 命运丝线的交汇",
+                "第四章 · 秘辛揭晓的时刻",
+                "第五章 · 平行时空里的回响"
+        };
+        String[] transitions = {
+                "> *壁炉中的松木火星轻轻跃动，暖金光晕洒满长桌，一场宿命般的交谈由此拉开序幕。*",
+                "> *夜色悄然沉降，酒馆外的微风拂过雕花木窗，言语间的微妙试探正悄然拨动命运指针。*",
+                "> *烛火摇曳间，彼此眼底的戒备与好奇交织，新的羁绊已在无声处生根发芽。*",
+                "> *仿佛听见遥远钟楼的回响，尘封的线索与未说出口的心事终于迎来交汇点。*",
+                "> *时间线的涟漪仍在扩散，每一次抉择都在编年史的羊皮卷上铭刻下独一无二的印记。*"
+        };
+
+        StringBuilder polished = new StringBuilder();
+        polished.append("# 《").append(title).append("》—— 轻小说润色战报\n\n");
+        polished.append("> *✨ 由内置 Demo Mock 编年史润色引擎自动编排章节标题与场景过渡旁白 · 主角：")
+                .append(playerName).append(" × ").append(charName).append("*\n\n");
+
+        if (!milestones.isEmpty()) {
+            polished.append("## 🏆 卷首铭刻 · 本线已解锁里程碑\n\n");
+            for (String m : milestones) {
+                polished.append("- **").append(m).append("**\n");
+            }
+            polished.append("\n---\n\n");
+        }
+
+        String[] lines = rawMarkdown.split("\r?\n");
+        int actIndex = 0;
+        boolean skippedFirstTitle = false;
+        for (String line : lines) {
+            if (!skippedFirstTitle && line.startsWith("# ")) {
+                skippedFirstTitle = true;
+                continue;
+            }
+            if (line.startsWith("### 序幕")) {
+                polished.append("## 序章 · 琥珀酒馆的烛火\n\n");
+                polished.append(transitions[0]).append("\n\n");
+                continue;
+            }
+            if (line.startsWith("### 第 ") && line.contains("幕")) {
+                String chapterHeading = actIndex < chapterTitles.length
+                        ? chapterTitles[actIndex]
+                        : "第 " + (actIndex + 1) + " 章 · 命运新篇";
+                String suffix = "";
+                int sepIdx = line.indexOf("·");
+                if (sepIdx >= 0 && sepIdx + 1 < line.length()) {
+                    suffix = "（" + line.substring(sepIdx + 1).trim() + "）";
+                }
+                polished.append("## ").append(chapterHeading).append(suffix).append("\n\n");
+                polished.append(transitions[Math.min(actIndex + 1, transitions.length - 1)]).append("\n\n");
+                actIndex++;
+                continue;
+            }
+            polished.append(line).append("\n");
+        }
+
+        polished.append("\n---\n\n");
+        polished.append("> *—— 尾声：酒馆的烛火仍未熄灭，这一段由 ")
+                .append(playerName).append(" 与 ").append(charName)
+                .append(" 共同书写的平行时空编年史，已归档于时光长河之中。*\n");
+        return polished.toString().trim() + "\n";
     }
 
     private ObjectNode buildDemoRpgSchema(String templateKey, String charName, String shortTitle) {

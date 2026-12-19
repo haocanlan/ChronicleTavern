@@ -7,7 +7,14 @@ import type {
   ChatStreamDoneEvent,
   ChatStreamStartEvent,
   ChatStreamStateEvent,
+  ChatTreeResponse,
   CreateChatSessionPayload,
+  DeleteBranchPreview,
+  DeleteBranchResponse,
+  EditForkNodePayload,
+  ExportMarkdownPayload,
+  ExportMarkdownResponse,
+  RegenerateNodePayload,
   SendChatMessagePayload,
   StopChatStreamResponse,
   UpdateChatSessionPayload,
@@ -85,6 +92,146 @@ export function updateSessionRpgStateApi(
   )
 }
 
+export function getChatTreeApi(sessionId: number): Promise<ChatTreeResponse> {
+  return unwrap(http.get<ApiResponse<ChatTreeResponse>>(`/chat/sessions/${sessionId}/tree`))
+}
+
+export function checkoutChatNodeApi(
+  sessionId: number,
+  nodeId: number,
+  followToLeaf = false
+): Promise<ChatSessionDetail> {
+  return unwrap(
+    http.post<ApiResponse<ChatSessionDetail>>(
+      `/chat/sessions/${sessionId}/nodes/${nodeId}/checkout`,
+      { followToLeaf }
+    )
+  )
+}
+
+export function updateChatNodeLabelApi(
+  sessionId: number,
+  nodeId: number,
+  branchLabel: string | null
+): Promise<ChatMessageNode> {
+  return unwrap(
+    http.patch<ApiResponse<ChatMessageNode>>(`/chat/sessions/${sessionId}/nodes/${nodeId}`, {
+      branchLabel: branchLabel ?? ''
+    })
+  )
+}
+
+export function previewDeleteBranchApi(
+  sessionId: number,
+  nodeId: number
+): Promise<DeleteBranchPreview> {
+  return unwrap(
+    http.get<ApiResponse<DeleteBranchPreview>>(
+      `/chat/sessions/${sessionId}/nodes/${nodeId}/delete-preview`
+    )
+  )
+}
+
+export function deleteBranchApi(
+  sessionId: number,
+  nodeId: number
+): Promise<DeleteBranchResponse> {
+  return unwrap(
+    http.delete<ApiResponse<DeleteBranchResponse>>(`/chat/sessions/${sessionId}/nodes/${nodeId}`)
+  )
+}
+
+export function editForkAssistantNodeApi(
+  sessionId: number,
+  nodeId: number,
+  payload: EditForkNodePayload
+): Promise<ChatSessionDetail> {
+  return unwrap(
+    http.post<ApiResponse<ChatSessionDetail>>(
+      `/chat/sessions/${sessionId}/nodes/${nodeId}/edit-fork`,
+      payload
+    )
+  )
+}
+
+export function previewExportMarkdownApi(
+  sessionId: number,
+  payload: ExportMarkdownPayload
+): Promise<ExportMarkdownResponse> {
+  return unwrap(
+    http.post<ApiResponse<ExportMarkdownResponse>>(
+      `/chat/sessions/${sessionId}/export/markdown/preview`,
+      payload
+    )
+  )
+}
+
+function parseFilenameFromContentDisposition(header: string | null, fallback: string): string {
+  if (!header) return fallback
+  const utf8Match = header.match(/filename\*=UTF-8''([^;]+)/i)
+  if (utf8Match?.[1]) {
+    try {
+      return decodeURIComponent(utf8Match[1].trim())
+    } catch {
+      return fallback
+    }
+  }
+  const basicMatch = header.match(/filename="([^"]+)"/i)
+  if (basicMatch?.[1]) {
+    return basicMatch[1].trim()
+  }
+  return fallback
+}
+
+export async function downloadExportMarkdownApi(
+  sessionId: number,
+  payload: ExportMarkdownPayload,
+  fallbackFilename = 'chronicle-story.md'
+): Promise<string> {
+  const token = localStorage.getItem(TOKEN_STORAGE_KEY)
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Accept: 'text/markdown'
+  }
+  if (token) {
+    headers.Authorization = `Bearer ${token}`
+  }
+
+  const response = await fetch(`/api/chat/sessions/${sessionId}/export/markdown`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload)
+  })
+
+  if (!response.ok) {
+    let message = `导出 Markdown 战报失败（HTTP ${response.status}）`
+    try {
+      const errBody = (await response.json()) as Partial<ApiResponse<unknown>>
+      if (errBody?.message) {
+        message = errBody.message
+      }
+    } catch {
+      // ignore non-JSON body
+    }
+    throw new Error(message)
+  }
+
+  const blob = await response.blob()
+  const filename = parseFilenameFromContentDisposition(
+    response.headers.get('content-disposition'),
+    fallbackFilename
+  )
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = filename
+  document.body.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+  return filename
+}
+
 export interface StreamChatMessageCallbacks {
   onStart?: (payload: ChatStreamStartEvent) => void
   onToken?: (content: string) => void
@@ -101,9 +248,9 @@ function tryParseJson<T>(raw: string): T | null {
   }
 }
 
-export async function streamChatMessageApi(
-  sessionId: number,
-  payload: SendChatMessagePayload,
+async function consumeChatSseStream(
+  url: string,
+  payload: unknown,
   callbacks: StreamChatMessageCallbacks,
   signal?: AbortSignal
 ): Promise<void> {
@@ -116,10 +263,10 @@ export async function streamChatMessageApi(
     headers.Authorization = `Bearer ${token}`
   }
 
-  const response = await fetch(`/api/chat/sessions/${sessionId}/messages/stream`, {
+  const response = await fetch(url, {
     method: 'POST',
     headers,
-    body: JSON.stringify(payload),
+    body: JSON.stringify(payload ?? {}),
     signal
   })
 
@@ -233,4 +380,63 @@ export async function streamChatMessageApi(
   if (buffer.trim()) {
     processBlock(buffer)
   }
+}
+
+export function streamChatMessageApi(
+  sessionId: number,
+  payload: SendChatMessagePayload,
+  callbacks: StreamChatMessageCallbacks,
+  signal?: AbortSignal
+): Promise<void> {
+  return consumeChatSseStream(
+    `/api/chat/sessions/${sessionId}/messages/stream`,
+    payload,
+    callbacks,
+    signal
+  )
+}
+
+export function streamForkFromNodeApi(
+  sessionId: number,
+  nodeId: number,
+  payload: SendChatMessagePayload,
+  callbacks: StreamChatMessageCallbacks,
+  signal?: AbortSignal
+): Promise<void> {
+  return consumeChatSseStream(
+    `/api/chat/sessions/${sessionId}/nodes/${nodeId}/fork/stream`,
+    payload,
+    callbacks,
+    signal
+  )
+}
+
+export function streamRegenerateNodeApi(
+  sessionId: number,
+  nodeId: number,
+  payload: RegenerateNodePayload,
+  callbacks: StreamChatMessageCallbacks,
+  signal?: AbortSignal
+): Promise<void> {
+  return consumeChatSseStream(
+    `/api/chat/sessions/${sessionId}/nodes/${nodeId}/regenerate/stream`,
+    payload,
+    callbacks,
+    signal
+  )
+}
+
+export function streamEditForkUserNodeApi(
+  sessionId: number,
+  nodeId: number,
+  payload: EditForkNodePayload,
+  callbacks: StreamChatMessageCallbacks,
+  signal?: AbortSignal
+): Promise<void> {
+  return consumeChatSseStream(
+    `/api/chat/sessions/${sessionId}/nodes/${nodeId}/edit-fork/stream`,
+    payload,
+    callbacks,
+    signal
+  )
 }

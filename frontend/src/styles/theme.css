@@ -184,11 +184,15 @@ html[data-theme="light"] .rpg-badge-manual {
 
 /* Dialog & Element Plus glass polish */
 .el-dialog {
-  background: var(--tavern-surface-strong) !important;
+  background: rgba(24, 19, 32, 0.96) !important;
   backdrop-filter: blur(22px);
   border: 1px solid var(--tavern-border) !important;
   border-radius: 16px !important;
   box-shadow: var(--tavern-shadow) !important;
+}
+
+html[data-theme="light"] .el-dialog {
+  background: rgba(255, 253, 249, 0.98) !important;
 }
 
 .el-message-box {

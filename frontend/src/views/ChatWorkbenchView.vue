@@ -6,19 +6,32 @@ import { Operation, Reading } from '@element-plus/icons-vue'
 import ChatLeftSidebar from '@/components/chat/ChatLeftSidebar.vue'
 import ChatMessageStream from '@/components/chat/ChatMessageStream.vue'
 import ChatRightSidebar from '@/components/chat/ChatRightSidebar.vue'
+import DeleteBranchDialog from '@/components/chat/DeleteBranchDialog.vue'
+import EditForkDialog from '@/components/chat/EditForkDialog.vue'
+import ExportMarkdownDialog from '@/components/chat/ExportMarkdownDialog.vue'
 import NewSessionDialog from '@/components/chat/NewSessionDialog.vue'
 import RpgStateAdjustDialog from '@/components/chat/RpgStateAdjustDialog.vue'
 import {
+  checkoutChatNodeApi,
   createChatSessionApi,
+  deleteBranchApi,
   deleteChatSessionApi,
+  editForkAssistantNodeApi,
   getChatSessionApi,
+  getChatTreeApi,
   listChatSessionsApi,
+  previewDeleteBranchApi,
   stopChatStreamApi,
   streamChatMessageApi,
+  streamEditForkUserNodeApi,
+  streamForkFromNodeApi,
+  streamRegenerateNodeApi,
   toggleSessionWorldbookEntryApi,
+  updateChatNodeLabelApi,
   updateChatSessionApi,
   updateSessionRpgStateApi,
-  updateSessionWorldbooksApi
+  updateSessionWorldbooksApi,
+  type StreamChatMessageCallbacks
 } from '@/api/chat'
 import { listCharactersApi } from '@/api/character'
 import { listModelsApi } from '@/api/model'
@@ -30,7 +43,9 @@ import type {
   ChatMessageNode,
   ChatSessionDetail,
   ChatSessionSummary,
+  ChatTreeResponse,
   CreateChatSessionPayload,
+  DeleteBranchPreview,
   MatchedWorldbookEntryInfo,
   RpgStateDelta,
   RpgUnlockedMilestone,
@@ -45,6 +60,7 @@ const router = useRouter()
 // Reference data
 const sessions = ref<ChatSessionSummary[]>([])
 const activeDetail = ref<ChatSessionDetail | null>(null)
+const treeData = ref<ChatTreeResponse | null>(null)
 const characters = ref<CharacterCardResponse[]>([])
 const personas = ref<Persona[]>([])
 const models = ref<ModelConfigResponse[]>([])
@@ -53,10 +69,13 @@ const worldbooks = ref<WorldbookResponse[]>([])
 // UI states
 const loadingSessions = ref(false)
 const loadingDetail = ref(false)
+const loadingTree = ref(false)
 const updatingSession = ref(false)
 const creatingSession = ref(false)
+const switchingBranch = ref(false)
 const newSessionVisible = ref(false)
 const initialCharacterId = ref<number | null>(null)
+const centerViewMode = ref<'stream' | 'graph'>('stream')
 
 // Responsive panel toggles for smaller viewports (< xl)
 const mobilePanel = ref<'chat' | 'left' | 'right'>('chat')
@@ -69,6 +88,20 @@ const pendingUserContent = ref('')
 const activeStreamId = ref<string | null>(null)
 let abortController: AbortController | null = null
 let stopFallbackTimer: ReturnType<typeof setTimeout> | null = null
+
+// Parallel universe branching states
+const forkTargetNode = ref<ChatMessageNode | null>(null)
+const editForkVisible = ref(false)
+const editForkTargetNode = ref<ChatMessageNode | null>(null)
+const submittingEditFork = ref(false)
+
+const deleteBranchVisible = ref(false)
+const deleteBranchTargetNode = ref<ChatMessageNode | null>(null)
+const deleteBranchPreview = ref<DeleteBranchPreview | null>(null)
+const loadingDeletePreview = ref(false)
+const deletingBranch = ref(false)
+
+const exportMarkdownVisible = ref(false)
 
 // Last-turn context orchestration & RPG state telemetry
 const lastMatchedEntries = ref<MatchedWorldbookEntryInfo[]>([])
@@ -97,6 +130,7 @@ function resetTelemetry() {
   lastEffectiveBudget.value = null
   lastRpgDelta.value = null
   highlightedItems.value = []
+  forkTargetNode.value = null
   if (highlightItemsTimer) {
     clearTimeout(highlightItemsTimer)
     highlightItemsTimer = null
@@ -171,6 +205,41 @@ function upsertMessageNode(node: ChatMessageNode | null | undefined) {
   activeDetail.value.session.lastMessageStatus = node.status
 }
 
+async function refreshTreeQuietly(sessionId?: number | null) {
+  const sid = sessionId ?? activeSessionId.value
+  if (!sid) {
+    treeData.value = null
+    return
+  }
+  loadingTree.value = true
+  try {
+    const tree = await getChatTreeApi(sid)
+    if (activeSessionId.value === sid) {
+      treeData.value = tree
+    }
+  } catch {
+    // non-fatal tree refresh error
+  } finally {
+    loadingTree.value = false
+  }
+}
+
+async function reloadSessionAndTree(sessionId: number) {
+  try {
+    const [detail, tree] = await Promise.all([
+      getChatSessionApi(sessionId),
+      getChatTreeApi(sessionId)
+    ])
+    if (activeSessionId.value === sessionId || !activeDetail.value) {
+      activeDetail.value = detail
+      treeData.value = tree
+      syncLastRpgDeltaFromDetail(detail)
+    }
+  } catch {
+    // fallback ignore
+  }
+}
+
 async function loadBootstrapData() {
   loadingSessions.value = true
   try {
@@ -225,9 +294,11 @@ async function selectSession(sessionId: number) {
   loadingDetail.value = true
   resetTelemetry()
   try {
-    activeDetail.value = await getChatSessionApi(sessionId)
-    syncLastRpgDeltaFromDetail(activeDetail.value)
+    const detail = await getChatSessionApi(sessionId)
+    activeDetail.value = detail
+    syncLastRpgDeltaFromDetail(detail)
     mobilePanel.value = 'chat'
+    await refreshTreeQuietly(sessionId)
   } catch (err) {
     ElMessage.error(err instanceof Error ? err.message : '加载会话详情失败')
   } finally {
@@ -249,12 +320,13 @@ async function handleCreateSession(payload: CreateChatSessionPayload) {
   try {
     const created = await createChatSessionApi(payload)
     activeDetail.value = created
+    centerViewMode.value = 'stream'
     resetTelemetry()
     syncLastRpgDeltaFromDetail(created)
     newSessionVisible.value = false
     mobilePanel.value = 'chat'
     ElMessage.success(`已开启「${created.session.title}」`)
-    await refreshSessionsQuietly()
+    await Promise.all([refreshSessionsQuietly(), refreshTreeQuietly(created.session.id)])
   } catch (err) {
     ElMessage.error(err instanceof Error ? err.message : '创建会话失败')
   } finally {
@@ -308,6 +380,7 @@ async function handleDeleteSession(target: ChatSessionSummary) {
     sessions.value = sessions.value.filter((s) => s.id !== target.id)
     if (activeSessionId.value === target.id) {
       activeDetail.value = null
+      treeData.value = null
       resetTelemetry()
       if (sessions.value.length > 0) {
         await selectSession(sessions.value[0].id)
@@ -410,24 +483,24 @@ async function handleToggleWorldbookEntry(entryId: number, enabled: boolean) {
   }
 }
 
-async function handleSendMessage(content: string) {
-  if (!activeDetail.value || streaming.value) return
-  const sessionId = activeDetail.value.session.id
+async function runStreamingOperation(
+  sessionId: number,
+  optimisticUserContent: string,
+  executor: (streamId: string, callbacks: StreamChatMessageCallbacks, signal: AbortSignal) => Promise<void>
+) {
   const streamId = generateStreamId()
-
   streaming.value = true
   stopping.value = false
   streamingContent.value = ''
-  pendingUserContent.value = content
+  pendingUserContent.value = optimisticUserContent
   activeStreamId.value = streamId
   abortController = new AbortController()
 
   let doneHandled = false
 
   try {
-    await streamChatMessageApi(
-      sessionId,
-      { content, streamId },
+    await executor(
+      streamId,
       {
         onStart: (evt) => {
           upsertMessageNode(evt.userNode)
@@ -476,6 +549,8 @@ async function handleSendMessage(content: string) {
                 : '已停止生成'
             )
           }
+          // Sync full detail (for accurate sibling counters) and full universe tree
+          reloadSessionAndTree(sessionId)
           refreshSessionsQuietly()
         },
         onError: (message, assistantNode) => {
@@ -485,18 +560,16 @@ async function handleSendMessage(content: string) {
           }
           clearStreamRefs()
           ElMessage.error(message)
+          reloadSessionAndTree(sessionId)
           refreshSessionsQuietly()
         }
       },
       abortController.signal
     )
 
-    // Stream closed cleanly without explicit done frame (e.g. abrupt stop)
     if (!doneHandled && streaming.value) {
       clearStreamRefs()
-      if (activeSessionId.value === sessionId) {
-        activeDetail.value = await getChatSessionApi(sessionId)
-      }
+      await reloadSessionAndTree(sessionId)
       refreshSessionsQuietly()
     }
   } catch (err) {
@@ -505,16 +578,42 @@ async function handleSendMessage(content: string) {
     if (!isAbortError && !doneHandled) {
       ElMessage.error(err instanceof Error ? err.message : '流式对话请求失败')
     }
-    // Sync persisted state from backend to guarantee partial interrupted text is displayed
-    try {
-      if (activeSessionId.value === sessionId) {
-        activeDetail.value = await getChatSessionApi(sessionId)
-      }
-      await refreshSessionsQuietly()
-    } catch {
-      // ignore fallback reload failure
-    }
+    await reloadSessionAndTree(sessionId)
+    await refreshSessionsQuietly()
   }
+}
+
+async function handleSendMessage(payload: {
+  content: string
+  parentNodeId?: number | null
+  branchLabel?: string | null
+}) {
+  if (!activeDetail.value || streaming.value) return
+  const sessionId = activeDetail.value.session.id
+  const targetParentId = payload.parentNodeId ?? null
+  forkTargetNode.value = null
+
+  await runStreamingOperation(sessionId, payload.content, (streamId, callbacks, signal) => {
+    if (targetParentId !== null) {
+      return streamForkFromNodeApi(
+        sessionId,
+        targetParentId,
+        {
+          content: payload.content,
+          streamId,
+          branchLabel: payload.branchLabel ?? undefined
+        },
+        callbacks,
+        signal
+      )
+    }
+    return streamChatMessageApi(
+      sessionId,
+      { content: payload.content, streamId },
+      callbacks,
+      signal
+    )
+  })
 }
 
 async function handleStopGeneration() {
@@ -523,7 +622,6 @@ async function handleStopGeneration() {
   const streamId = activeStreamId.value
   stopping.value = true
 
-  // Safety fallback abort if SSE doesn't close shortly after /stop
   stopFallbackTimer = setTimeout(() => {
     abortController?.abort()
   }, 1500)
@@ -534,9 +632,247 @@ async function handleStopGeneration() {
       upsertMessageNode(res.assistantNode)
     }
   } catch {
-    // Fallback to transport abort so server cancels immediately
     abortController?.abort()
   }
+}
+
+// ---- Parallel Universe Branching Actions ----
+
+async function performCheckout(nodeId: number, followToLeaf: boolean, toastText?: string) {
+  if (!activeDetail.value || streaming.value || switchingBranch.value) return
+  const sessionId = activeDetail.value.session.id
+  switchingBranch.value = true
+  try {
+    const detail = await checkoutChatNodeApi(sessionId, nodeId, followToLeaf)
+    activeDetail.value = detail
+    forkTargetNode.value = null
+    syncLastRpgDeltaFromDetail(detail)
+    await refreshTreeQuietly(sessionId)
+    refreshSessionsQuietly()
+    if (toastText) {
+      ElMessage.success(toastText)
+    }
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : '切换分支失败')
+  } finally {
+    switchingBranch.value = false
+  }
+}
+
+async function handleSwitchSibling(siblingNodeId: number) {
+  await performCheckout(siblingNodeId, true)
+}
+
+async function handleCheckoutFromGraph(nodeId: number) {
+  await performCheckout(nodeId, false, `时空跳转至节点 #${nodeId}，已精确还原历史快照`)
+}
+
+async function handleJumpToStream(nodeId: number) {
+  if (activeDetail.value && activeDetail.value.session.currentNodeId !== nodeId) {
+    await performCheckout(nodeId, false)
+  }
+  centerViewMode.value = 'stream'
+}
+
+async function handleStartFork(node: ChatMessageNode) {
+  if (!activeDetail.value || streaming.value) return
+  if (activeDetail.value.session.currentNodeId !== node.id) {
+    await performCheckout(node.id, false)
+  }
+  forkTargetNode.value =
+    activeDetail.value.messages.find((m) => m.id === node.id) ?? node
+  centerViewMode.value = 'stream'
+  ElMessage.info(`已定位至节点 #${node.id}，输入下一条消息即可开启全新平行时间线`)
+}
+
+function handleCancelFork() {
+  forkTargetNode.value = null
+}
+
+async function handleRegenerateNode(node: ChatMessageNode) {
+  if (!activeDetail.value || streaming.value) return
+  if (node.role === 'ASSISTANT' && node.parentId === null) {
+    ElMessage.warning('开场白根节点暂不支持重新生成')
+    return
+  }
+  const sessionId = activeDetail.value.session.id
+  centerViewMode.value = 'stream'
+  forkTargetNode.value = null
+
+  // Trim displayed path visually to the parent user node before streaming the new sibling reply
+  const parentId = node.role === 'ASSISTANT' ? node.parentId : node.id
+  if (parentId !== null) {
+    const parentIdx = activeDetail.value.messages.findIndex((m) => m.id === parentId)
+    if (parentIdx >= 0) {
+      activeDetail.value.messages = activeDetail.value.messages.slice(0, parentIdx + 1)
+      const parentMsg = activeDetail.value.messages[parentIdx]
+      if (parentMsg?.rpgStateSnapshot) {
+        activeDetail.value.activeRpgState = parentMsg.rpgStateSnapshot
+      }
+    }
+  }
+
+  await runStreamingOperation(sessionId, '', (streamId, callbacks, signal) =>
+    streamRegenerateNodeApi(sessionId, node.id, { streamId }, callbacks, signal)
+  )
+}
+
+function handleOpenEditFork(node: ChatMessageNode) {
+  if (!activeDetail.value || streaming.value) return
+  if (node.parentId === null) {
+    ElMessage.warning('开场白根节点暂不支持编辑分叉')
+    return
+  }
+  editForkTargetNode.value = node
+  editForkVisible.value = true
+}
+
+async function handleSubmitEditFork(payload: {
+  node: ChatMessageNode
+  content: string
+  branchLabel: string
+}) {
+  if (!activeDetail.value || streaming.value) return
+  const sessionId = activeDetail.value.session.id
+  const { node, content, branchLabel } = payload
+
+  if (node.role === 'USER') {
+    editForkVisible.value = false
+    editForkTargetNode.value = null
+    centerViewMode.value = 'stream'
+    forkTargetNode.value = null
+
+    // Roll back visible messages up to node.parentId before streaming the edited sibling
+    if (node.parentId !== null) {
+      const parentIdx = activeDetail.value.messages.findIndex((m) => m.id === node.parentId)
+      if (parentIdx >= 0) {
+        activeDetail.value.messages = activeDetail.value.messages.slice(0, parentIdx + 1)
+        const parentMsg = activeDetail.value.messages[parentIdx]
+        if (parentMsg?.rpgStateSnapshot) {
+          activeDetail.value.activeRpgState = parentMsg.rpgStateSnapshot
+        }
+      }
+    }
+
+    await runStreamingOperation(sessionId, content, (streamId, callbacks, signal) =>
+      streamEditForkUserNodeApi(
+        sessionId,
+        node.id,
+        {
+          content,
+          streamId,
+          branchLabel: branchLabel || undefined
+        },
+        callbacks,
+        signal
+      )
+    )
+    return
+  }
+
+  // Synchronous edit-fork for ASSISTANT node
+  submittingEditFork.value = true
+  try {
+    const detail = await editForkAssistantNodeApi(sessionId, node.id, {
+      content,
+      branchLabel: branchLabel || undefined
+    })
+    activeDetail.value = detail
+    syncLastRpgDeltaFromDetail(detail)
+    editForkVisible.value = false
+    editForkTargetNode.value = null
+    centerViewMode.value = 'stream'
+    ElMessage.success('已创建改写后的平行分支，原回复完整保留')
+    await refreshTreeQuietly(sessionId)
+    refreshSessionsQuietly()
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : '编辑并分叉失败')
+  } finally {
+    submittingEditFork.value = false
+  }
+}
+
+async function handleLabelNode(node: ChatMessageNode) {
+  if (!activeDetail.value || streaming.value) return
+  const sessionId = activeDetail.value.session.id
+  try {
+    const { value } = await ElMessageBox.prompt(
+      '为该分支节点自定义名称或标签（留空则清除标签）',
+      `命名分支节点 #${node.id}`,
+      {
+        inputValue: node.branchLabel || '',
+        inputPlaceholder: '例如：黑化线、甜宠结局、隐藏真相线',
+        confirmButtonText: '保存标签',
+        cancelButtonText: '取消',
+        inputValidator: (val) => {
+          if (val && val.trim().length > 128) return '分支标签不能超过 128 个字符'
+          return true
+        }
+      }
+    )
+    const updated = await updateChatNodeLabelApi(sessionId, node.id, value?.trim() || null)
+    if (activeDetail.value) {
+      const idx = activeDetail.value.messages.findIndex((m) => m.id === updated.id)
+      if (idx >= 0) {
+        activeDetail.value.messages.splice(idx, 1, updated)
+      }
+    }
+    await refreshTreeQuietly(sessionId)
+    ElMessage.success(updated.branchLabel ? `已标记分支「${updated.branchLabel}」` : '已清除分支标签')
+  } catch (err) {
+    if (err !== 'cancel' && err !== 'close') {
+      ElMessage.error(err instanceof Error ? err.message : '更新分支标签失败')
+    }
+  }
+}
+
+async function handleOpenDeleteBranch(node: ChatMessageNode) {
+  if (!activeDetail.value || streaming.value) return
+  const sessionId = activeDetail.value.session.id
+  deleteBranchTargetNode.value = node
+  deleteBranchPreview.value = null
+  deleteBranchVisible.value = true
+  loadingDeletePreview.value = true
+  try {
+    deleteBranchPreview.value = await previewDeleteBranchApi(sessionId, node.id)
+  } catch (err) {
+    deleteBranchVisible.value = false
+    ElMessage.error(err instanceof Error ? err.message : '获取子树删除预览失败')
+  } finally {
+    loadingDeletePreview.value = false
+  }
+}
+
+async function handleConfirmDeleteBranch() {
+  if (!activeDetail.value || !deleteBranchTargetNode.value || deletingBranch.value) return
+  const sessionId = activeDetail.value.session.id
+  const targetId = deleteBranchTargetNode.value.id
+  deletingBranch.value = true
+  try {
+    const res = await deleteBranchApi(sessionId, targetId)
+    activeDetail.value = res.sessionDetail
+    forkTargetNode.value = null
+    syncLastRpgDeltaFromDetail(res.sessionDetail)
+    deleteBranchVisible.value = false
+    deleteBranchTargetNode.value = null
+    deleteBranchPreview.value = null
+    ElMessage.success(
+      res.pointerRolledBack
+        ? `已级联删除 ${res.deletedNodeCount} 个节点（${res.deletedTurnCount} 回合），指针已自动回退至父节点 #${res.newCurrentNodeId}`
+        : `已级联删除 ${res.deletedNodeCount} 个节点（${res.deletedTurnCount} 回合）`
+    )
+    await refreshTreeQuietly(sessionId)
+    refreshSessionsQuietly()
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : '删除分支子树失败')
+  } finally {
+    deletingBranch.value = false
+  }
+}
+
+function openExportMarkdownDialog() {
+  if (!activeDetail.value || streaming.value) return
+  exportMarkdownVisible.value = true
 }
 
 function openRpgAdjustDialog() {
@@ -556,12 +892,19 @@ async function handleSubmitRpgAdjust(payload: UpdateRpgStatePayload) {
     notifyUnlockedMilestones(res.newlyUnlockedMilestones)
     rpgAdjustVisible.value = false
     ElMessage.success('当前节点 RPG 状态快照已更新')
+    await refreshTreeQuietly(activeDetail.value.session.id)
   } catch (err) {
     ElMessage.error(err instanceof Error ? err.message : '保存 RPG 状态纠偏失败')
   } finally {
     savingRpgAdjust.value = false
   }
 }
+
+watch(centerViewMode, (mode) => {
+  if (mode === 'graph' && activeSessionId.value) {
+    refreshTreeQuietly(activeSessionId.value)
+  }
+})
 
 watch(
   () => route.query.characterId,
@@ -611,7 +954,7 @@ onBeforeUnmount(() => {
         :type="mobilePanel === 'chat' ? 'primary' : 'default'"
         @click="mobilePanel = 'chat'"
       >
-        对话流
+        {{ centerViewMode === 'graph' ? '剧情宇宙图' : '对话流' }}
       </el-button>
       <el-button
         size="small"
@@ -655,18 +998,23 @@ onBeforeUnmount(() => {
         />
       </div>
 
-      <!-- Column 2: Center Immersive Stream -->
+      <!-- Column 2: Center Immersive Stream / Vue Flow Story Universe Graph -->
       <div
         class="h-full min-h-0 overflow-hidden"
         :class="mobilePanel === 'chat' ? 'block' : 'hidden xl:block'"
       >
         <ChatMessageStream
+          v-model:center-view-mode="centerViewMode"
           :detail="activeDetail"
+          :tree-data="treeData"
+          :loading-tree="loadingTree"
           :loading-detail="loadingDetail"
           :streaming="streaming"
           :stopping="stopping"
+          :switching-branch="switchingBranch"
           :streaming-content="streamingContent"
           :pending-user-content="pendingUserContent"
+          :fork-target-node="forkTargetNode"
           :last-matched-entries="lastMatchedEntries"
           :last-trimmed-history-count="lastTrimmedHistoryCount"
           :last-estimated-tokens="lastEstimatedTokens"
@@ -675,10 +1023,21 @@ onBeforeUnmount(() => {
           @rename-current="handleRenameCurrent"
           @send-message="handleSendMessage"
           @stop-generation="handleStopGeneration"
+          @open-export-markdown="openExportMarkdownDialog"
+          @switch-sibling="handleSwitchSibling"
+          @checkout-node="handleCheckoutFromGraph"
+          @jump-to-stream="handleJumpToStream"
+          @start-fork="handleStartFork"
+          @cancel-fork="handleCancelFork"
+          @regenerate-node="handleRegenerateNode"
+          @edit-fork-node="handleOpenEditFork"
+          @label-node="handleLabelNode"
+          @delete-node="handleOpenDeleteBranch"
+          @refresh-tree="refreshTreeQuietly()"
         />
       </div>
 
-      <!-- Column 3: Right Character Portrait & Basic Status -->
+      <!-- Column 3: Right Character Portrait & Dynamic RPG Status -->
       <div
         class="h-full min-h-0 overflow-hidden"
         :class="mobilePanel === 'right' ? 'block' : 'hidden xl:block'"
@@ -716,6 +1075,31 @@ onBeforeUnmount(() => {
       :snapshot="activeDetail?.activeRpgState ?? null"
       :submitting="savingRpgAdjust"
       @submit="handleSubmitRpgAdjust"
+    />
+
+    <!-- Edit & Fork Historical Message Modal -->
+    <EditForkDialog
+      v-model:visible="editForkVisible"
+      :node="editForkTargetNode"
+      :submitting="submittingEditFork"
+      @submit="handleSubmitEditFork"
+    />
+
+    <!-- Cascade Delete Branch Confirmation Modal -->
+    <DeleteBranchDialog
+      v-model:visible="deleteBranchVisible"
+      :node="deleteBranchTargetNode"
+      :preview="deleteBranchPreview"
+      :loading-preview="loadingDeletePreview"
+      :deleting="deletingBranch"
+      @confirm="handleConfirmDeleteBranch"
+    />
+
+    <!-- Export Markdown Story Report / Light Novel Modal -->
+    <ExportMarkdownDialog
+      v-model:visible="exportMarkdownVisible"
+      :detail="activeDetail"
+      :models="models"
     />
   </div>
 </template>
