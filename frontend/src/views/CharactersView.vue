@@ -197,7 +197,12 @@ async function handleDelete(card: CharacterCardResponse) {
 }
 
 function startChatWithCard(card: CharacterCardResponse) {
-  router.push({ path: '/chat', query: { characterId: String(card.id) } })
+  const target = { path: '/chat', query: { characterId: String(card.id) } }
+  const href = router.resolve(target).href
+  const opened = window.open(href, '_blank', 'noopener,noreferrer')
+  if (!opened) {
+    router.push(target)
+  }
 }
 
 function getRpgModeBadge(card: CharacterCardResponse): { label: string; active: boolean } {

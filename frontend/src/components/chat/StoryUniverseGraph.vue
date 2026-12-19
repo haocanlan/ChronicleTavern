@@ -9,7 +9,6 @@ import '@vue-flow/core/dist/theme-default.css'
 import '@vue-flow/controls/dist/style.css'
 import '@vue-flow/minimap/dist/style.css'
 import {
-  Aim,
   ChatDotRound,
   Delete,
   EditPen,
@@ -19,6 +18,7 @@ import {
   Share,
   Trophy
 } from '@element-plus/icons-vue'
+import { useThemeStore } from '@/stores/theme'
 import { getEmotionMeta } from '@/utils/rpgEmotion'
 import type { RpgSchemaConfig } from '@/types/character'
 import type { ChatTreeNode, ChatTreeResponse } from '@/types/chat'
@@ -44,7 +44,14 @@ const emit = defineEmits<{
   (e: 'refresh'): void
 }>()
 
+const themeStore = useThemeStore()
 const layoutDirection = ref<'TB' | 'LR'>('TB')
+const miniMapMaskColor = computed(() =>
+  themeStore.theme === 'light' ? 'rgba(74, 52, 28, 0.14)' : 'rgba(13, 11, 16, 0.58)'
+)
+const miniMapMaskStrokeColor = computed(() =>
+  themeStore.theme === 'light' ? 'rgba(184, 119, 24, 0.55)' : 'rgba(242, 190, 102, 0.45)'
+)
 const { fitView, onNodesInitialized, onPaneReady } = useVueFlow('story-universe-flow')
 
 onPaneReady(() => {
@@ -277,7 +284,6 @@ function getMiniMapNodeColor(node: Node): string {
             横向树
           </el-button>
         </el-button-group>
-        <el-button size="small" :icon="Aim" @click="triggerFitView">自适应</el-button>
         <el-button size="small" :icon="Refresh" :loading="loading" @click="emit('refresh')" />
       </div>
     </div>
@@ -308,8 +314,12 @@ function getMiniMapNodeColor(node: Node): string {
         <Controls position="top-right" :show-interactive="false" />
         <MiniMap
           position="bottom-right"
+          :width="160"
+          :height="104"
           :node-color="getMiniMapNodeColor"
-          mask-color="rgba(13, 11, 16, 0.65)"
+          :mask-color="miniMapMaskColor"
+          :mask-stroke-color="miniMapMaskStrokeColor"
+          :mask-stroke-width="1"
           pannable
           zoomable
         />
@@ -565,8 +575,15 @@ function getMiniMapNodeColor(node: Node): string {
   border: 1px solid var(--tavern-border);
   border-radius: 10px;
   overflow: hidden;
-  width: 148px;
-  height: 96px;
+  box-shadow: var(--tavern-shadow);
+}
+
+.tavern-flow-wrapper :deep(.vue-flow__minimap svg) {
+  display: block;
+}
+
+.tavern-flow-wrapper :deep(.vue-flow__minimap-mask) {
+  vector-effect: non-scaling-stroke;
 }
 
 .story-flow-node {

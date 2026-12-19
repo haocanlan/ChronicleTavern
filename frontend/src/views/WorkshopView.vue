@@ -603,7 +603,12 @@ function goToWorldbooks() {
 function goToChatWithCharacter() {
   const cardId = committedResult.value?.characterCard?.id
   commitSuccessVisible.value = false
-  router.push(cardId ? { path: '/chat', query: { characterId: String(cardId) } } : '/chat')
+  const target = cardId ? { path: '/chat', query: { characterId: String(cardId) } } : '/chat'
+  const href = router.resolve(target).href
+  const opened = window.open(href, '_blank', 'noopener,noreferrer')
+  if (!opened) {
+    router.push(target)
+  }
 }
 
 onMounted(() => {

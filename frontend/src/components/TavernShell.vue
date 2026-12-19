@@ -10,6 +10,7 @@ import {
   Sunny,
   Moon,
   SwitchButton,
+  TopRight,
   User
 } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
@@ -31,11 +32,20 @@ const navItems = [
   { path: '/worldbooks', label: '世界书管理', desc: '常驻与动态词条', icon: Reading },
   { path: '/workshop', label: '灵感工坊', desc: 'AI 联合创作', icon: MagicStick },
   { path: '/settings', label: '模型与人设设置', desc: '人设、资料与模型', icon: Setting },
-  { path: '/chat', label: '对话工作台', desc: 'RPG 流式剧情树', icon: ChatDotRound }
+  { path: '/chat', label: '对话工作台', desc: 'RPG 流式剧情树', icon: ChatDotRound, openInNewTab: true }
 ]
 
 const currentTitle = computed(() => (route.meta.title as string) || 'ChronicleTavern')
 const currentSubtitle = computed(() => (route.meta.subtitle as string) || '')
+const hideSidebar = computed(() => Boolean(route.meta.hideSidebar))
+
+function handleBrandClick() {
+  if (hideSidebar.value) {
+    router.push('/characters')
+    return
+  }
+  toggleSidebar()
+}
 
 function toggleSidebar() {
   if (typeof window !== 'undefined' && window.innerWidth < 1024) {
@@ -44,6 +54,10 @@ function toggleSidebar() {
   }
   sidebarHidden.value = !sidebarHidden.value
   localStorage.setItem(SIDEBAR_HIDDEN_KEY, String(sidebarHidden.value))
+}
+
+function resolveNavHref(path: string) {
+  return router.resolve(path).href
 }
 
 function navigateTo(path: string) {
@@ -71,14 +85,17 @@ function handleLogout() {
       data-testid="global-top-header"
     >
       <div class="flex items-center min-w-0 flex-1">
-        <!-- Brand slot matches expanded sidebar width (w-68) on lg+ so divider aligns with sidebar right edge -->
-        <div class="flex items-center justify-between shrink-0 gap-3.5 lg:gap-0 lg:w-68 lg:pl-5">
+        <!-- Brand slot matches expanded sidebar width (w-68) on lg+ when sidebar is enabled -->
+        <div
+          class="flex items-center justify-between shrink-0 gap-3.5 lg:pl-5"
+          :class="hideSidebar ? 'lg:gap-4' : 'lg:gap-0 lg:w-68'"
+        >
           <button
             type="button"
             class="flex items-center gap-3 text-left bg-transparent border-0 p-0 cursor-pointer shrink-0 group"
-            :title="sidebarHidden ? '点击展开侧边栏' : '点击收起侧边栏'"
+            :title="hideSidebar ? '返回编年史酒馆主页' : sidebarHidden ? '点击展开侧边栏' : '点击收起侧边栏'"
             data-testid="header-brand-toggle"
-            @click="toggleSidebar"
+            @click="handleBrandClick"
           >
             <div
               class="w-10 h-10 rounded-xl flex items-center justify-center tavern-amber-glow shrink-0 transition-transform duration-150 group-hover:scale-105"
@@ -145,13 +162,14 @@ function handleLogout() {
     <div :class="route.meta.fullBleed ? 'flex-1 min-h-0 flex relative overflow-hidden' : 'flex-1 flex relative'">
       <!-- Mobile backdrop (below top header) -->
       <div
-        v-if="mobileNavOpen"
+        v-if="!hideSidebar && mobileNavOpen"
         class="fixed inset-x-0 bottom-0 top-18 z-20 bg-black/60 backdrop-blur-sm lg:hidden"
         @click="mobileNavOpen = false"
       />
 
       <!-- Collapsible Left Glassmorphic Navigation Rail (strictly below top header) -->
       <aside
+        v-if="!hideSidebar"
         class="fixed top-18 left-0 z-30 h-[calc(100vh-4.5rem)] w-68 shrink-0 border-r overflow-hidden transition-[transform,width,opacity] duration-200 ease-out lg:sticky lg:top-18 lg:translate-x-0"
         :class="[
           mobileNavOpen ? 'translate-x-0' : '-translate-x-full',
@@ -165,41 +183,76 @@ function handleLogout() {
         <div class="w-68 h-full flex flex-col">
           <!-- 5 Core Nav Links -->
           <nav class="flex-1 overflow-y-auto px-3 py-4 flex flex-col gap-1.5" aria-label="主导航">
-            <button
-              v-for="item in navItems"
-              :key="item.path"
-              type="button"
-              class="w-full flex items-center gap-3 px-3.5 py-3 rounded-xl border text-left cursor-pointer transition-all"
-              :style="
-                route.path === item.path
-                  ? {
-                      background: 'var(--tavern-accent-soft)',
-                      borderColor: 'var(--tavern-border)',
-                      color: 'var(--tavern-accent-bright)'
-                    }
-                  : {
-                      background: 'transparent',
-                      borderColor: 'transparent',
-                      color: 'var(--tavern-text-secondary)'
-                    }
-              "
-              @click="navigateTo(item.path)"
-            >
-              <el-icon :size="19" class="shrink-0">
-                <component :is="item.icon" />
-              </el-icon>
-              <div class="min-w-0 flex-1">
-                <div
-                  class="text-sm font-semibold truncate"
-                  :style="{ color: route.path === item.path ? 'var(--tavern-accent-bright)' : 'var(--tavern-text-primary)' }"
-                >
-                  {{ item.label }}
+            <template v-for="item in navItems" :key="item.path">
+              <a
+                v-if="item.openInNewTab"
+                :href="resolveNavHref(item.path)"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="w-full flex items-center gap-3 px-3.5 py-3 rounded-xl border text-left cursor-pointer transition-all no-underline"
+                :style="{
+                  background: 'transparent',
+                  borderColor: 'transparent',
+                  color: 'var(--tavern-text-secondary)'
+                }"
+                :data-testid="`nav-item-${item.path.slice(1)}`"
+                @click="mobileNavOpen = false"
+              >
+                <el-icon :size="19" class="shrink-0">
+                  <component :is="item.icon" />
+                </el-icon>
+                <div class="min-w-0 flex-1">
+                  <div
+                    class="text-sm font-semibold truncate"
+                    style="color: var(--tavern-text-primary)"
+                  >
+                    {{ item.label }}
+                  </div>
+                  <div class="text-[11px] truncate" style="color: var(--tavern-text-muted)">
+                    {{ item.desc }}
+                  </div>
                 </div>
-                <div class="text-[11px] truncate" style="color: var(--tavern-text-muted)">
-                  {{ item.desc }}
+                <el-icon :size="14" class="shrink-0 opacity-60" title="在新标签页打开">
+                  <TopRight />
+                </el-icon>
+              </a>
+
+              <button
+                v-else
+                type="button"
+                class="w-full flex items-center gap-3 px-3.5 py-3 rounded-xl border text-left cursor-pointer transition-all"
+                :style="
+                  route.path === item.path
+                    ? {
+                        background: 'var(--tavern-accent-soft)',
+                        borderColor: 'var(--tavern-border)',
+                        color: 'var(--tavern-accent-bright)'
+                      }
+                    : {
+                        background: 'transparent',
+                        borderColor: 'transparent',
+                        color: 'var(--tavern-text-secondary)'
+                      }
+                "
+                :data-testid="`nav-item-${item.path.slice(1)}`"
+                @click="navigateTo(item.path)"
+              >
+                <el-icon :size="19" class="shrink-0">
+                  <component :is="item.icon" />
+                </el-icon>
+                <div class="min-w-0 flex-1">
+                  <div
+                    class="text-sm font-semibold truncate"
+                    :style="{ color: route.path === item.path ? 'var(--tavern-accent-bright)' : 'var(--tavern-text-primary)' }"
+                  >
+                    {{ item.label }}
+                  </div>
+                  <div class="text-[11px] truncate" style="color: var(--tavern-text-muted)">
+                    {{ item.desc }}
+                  </div>
                 </div>
-              </div>
-            </button>
+              </button>
+            </template>
           </nav>
 
           <!-- Bottom User Card -->
@@ -242,7 +295,7 @@ function handleLogout() {
           route.meta.fullBleed
             ? [
                 'flex-1 min-w-0 min-h-0 p-3 lg:p-4 w-full mx-auto overflow-hidden flex flex-col',
-                sidebarHidden ? 'max-w-[1920px]' : 'max-w-[1680px]'
+                hideSidebar ? 'max-w-none' : sidebarHidden ? 'max-w-[1920px]' : 'max-w-[1680px]'
               ]
             : 'flex-1 min-w-0 p-5 lg:p-8 max-w-7xl w-full mx-auto'
         "

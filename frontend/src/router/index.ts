@@ -63,7 +63,8 @@ const routes: RouteRecordRaw[] = [
         meta: {
           title: '对话工作台',
           subtitle: '三栏沉浸式流式对话、模型/人设热切换、动态世界书词条与上下文滑动窗口编排',
-          fullBleed: true
+          fullBleed: true,
+          hideSidebar: true
         }
       }
     ]
@@ -98,6 +99,11 @@ router.beforeEach(async (to) => {
   }
 
   return true
+})
+
+router.afterEach((to) => {
+  const title = to.meta.title as string | undefined
+  document.title = title ? `${title} · 编年史酒馆` : 'ChronicleTavern · 编年史酒馆'
 })
 
 export default router
