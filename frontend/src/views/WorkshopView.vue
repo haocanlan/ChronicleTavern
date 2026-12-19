@@ -10,7 +10,6 @@ import {
   Plus,
   Reading,
   Refresh,
-  Setting,
   UserFilled
 } from '@element-plus/icons-vue'
 import AvatarUploader from '@/components/AvatarUploader.vue'
@@ -18,16 +17,15 @@ import RpgSchemaEditor from '@/components/characters/RpgSchemaEditor.vue'
 import WorkshopPolishDialog from '@/components/workshop/WorkshopPolishDialog.vue'
 import WorkshopWorldbookEditor from '@/components/workshop/WorkshopWorldbookEditor.vue'
 import { getAvatarPresetsApi, getRpgTemplatesApi } from '@/api/character'
-import { listModelsApi } from '@/api/model'
 import { resolveMediaUrl } from '@/api/http'
 import { commitWorkshopDraftApi, generateWorkshopDraftApi } from '@/api/workshop'
+import { useModelSetupStore } from '@/stores/modelSetup'
 import {
   cloneRpgSchema,
   type CharacterAvatarPreset,
   type RpgSchemaConfig,
   type RpgTemplatePreset
 } from '@/types/character'
-import type { ModelConfigResponse } from '@/types/model'
 import type {
   WorkshopCharacterDraft,
   WorkshopCommitResponse,
@@ -37,10 +35,9 @@ import type {
 } from '@/types/workshop'
 
 const router = useRouter()
+const modelSetupStore = useModelSetupStore()
 
 // Reference metadata
-const models = ref<ModelConfigResponse[]>([])
-const modelsLoading = ref(false)
 const rpgTemplates = ref<RpgTemplatePreset[]>([])
 const templatesLoading = ref(false)
 const avatarPresets = ref<CharacterAvatarPreset[]>([])
@@ -50,14 +47,12 @@ const wizard = reactive<{
   idea: string
   tags: string[]
   personalityKeywords: string[]
-  modelConfigId: number | null
   rpgTemplateKey: WorkshopRpgTemplateKey
   styleHint: string
 }>({
   idea: '',
   tags: [],
   personalityKeywords: [],
-  modelConfigId: null,
   rpgTemplateKey: 'romance_sim',
   styleHint: ''
 })
@@ -198,22 +193,15 @@ const polishContext = computed<WorkshopPolishContext>(() => {
 })
 
 async function loadInitialData() {
-  modelsLoading.value = true
   templatesLoading.value = true
   try {
-    const [modelList, templateList, presetList] = await Promise.all([
-      listModelsApi().catch(() => [] as ModelConfigResponse[]),
+    const [templateList, presetList] = await Promise.all([
       getRpgTemplatesApi().catch(() => [] as RpgTemplatePreset[]),
       getAvatarPresetsApi().catch(() => [] as CharacterAvatarPreset[])
     ])
-    models.value = modelList
     rpgTemplates.value = templateList
     avatarPresets.value = presetList
-
-    const defaultModel = modelList.find((m) => m.isDefault) || modelList[0] || null
-    wizard.modelConfigId = defaultModel ? defaultModel.id : null
   } finally {
-    modelsLoading.value = false
     templatesLoading.value = false
   }
 }
@@ -284,14 +272,22 @@ async function handleGenerateDraft() {
 
   generating.value = true
   try {
-    const res = await generateWorkshopDraftApi({
-      modelConfigId: wizard.modelConfigId,
-      idea: wizard.idea.trim(),
-      tags: wizard.tags,
-      personalityKeywords: wizard.personalityKeywords,
-      rpgTemplateKey: wizard.rpgTemplateKey,
-      styleHint: wizard.styleHint.trim() || null
-    })
+    const guarded = await modelSetupStore.runWithModelGuard(
+      () =>
+        generateWorkshopDraftApi({
+          idea: wizard.idea.trim(),
+          tags: wizard.tags,
+          personalityKeywords: wizard.personalityKeywords,
+          rpgTemplateKey: wizard.rpgTemplateKey,
+          styleHint: wizard.styleHint.trim() || null
+        }),
+      {
+        heading: '先配置一个可用模型',
+        subtitle: '只需两步粘贴 API Key，校验通过后将自动继续生成你的剧本草稿。'
+      }
+    )
+    if (!guarded.executed || !guarded.result) return
+    const res = guarded.result
 
     draftCharacter.value = {
       ...res.characterCard,
@@ -838,46 +834,14 @@ onMounted(() => {
         </div>
       </div>
 
-      <!-- Model Selector + Style Hint + Generate CTA -->
+      <!-- Style Hint + Generate CTA (uses global default model automatically) -->
       <div
         class="pt-4 border-t grid grid-cols-1 lg:grid-cols-12 gap-4 items-end"
         style="border-color: var(--tavern-border-subtle)"
       >
-        <div class="lg:col-span-5">
-          <div class="flex items-center justify-between mb-1.5">
-            <span class="text-xs font-semibold" style="color: var(--tavern-text-secondary)">
-              选择创作模型
-            </span>
-            <el-button link size="small" type="primary" :icon="Setting" @click="router.push('/settings?tab=models')">
-              管理模型
-            </el-button>
-          </div>
-          <el-select
-            v-model="wizard.modelConfigId"
-            :loading="modelsLoading"
-            class="w-full!"
-            placeholder="请选择已配置的模型"
-            data-testid="workshop-model-select"
-          >
-            <el-option
-              v-for="m in models"
-              :key="m.id"
-              :label="`${m.name} (${m.modelName})`"
-              :value="m.id"
-            >
-              <div class="flex items-center justify-between gap-2">
-                <span class="truncate">{{ m.name }}</span>
-                <span class="text-xs opacity-75 shrink-0">
-                  {{ m.modelName }}
-                </span>
-              </div>
-            </el-option>
-          </el-select>
-        </div>
-
-        <div class="lg:col-span-4">
+        <div class="lg:col-span-8">
           <div class="text-xs font-semibold mb-1.5" style="color: var(--tavern-text-secondary)">
-            文风偏好补充（可选）
+            文风偏好补充（可选 · 自动使用当前默认模型）
           </div>
           <el-input
             v-model="wizard.styleHint"
@@ -886,11 +850,11 @@ onMounted(() => {
           />
         </div>
 
-        <div class="lg:col-span-3 flex justify-end">
+        <div class="lg:col-span-4 flex justify-end">
           <el-button
             type="primary"
             size="large"
-            class="w-full! tavern-amber-glow"
+            class="w-full!"
             :icon="MagicStick"
             :loading="generating"
             data-testid="workshop-generate-btn"
@@ -899,18 +863,6 @@ onMounted(() => {
             {{ generating ? 'AI 正在联合构思草稿...' : hasDraft ? '重新联合生成草稿' : '一键联合生成草稿' }}
           </el-button>
         </div>
-      </div>
-
-      <div
-        v-if="!modelsLoading && models.length === 0"
-        class="text-xs flex items-center gap-2"
-        style="color: var(--tavern-text-muted)"
-      >
-        <span>尚未配置可用模型，请先前往</span>
-        <el-button link size="small" type="primary" @click="router.push('/settings?tab=models')">
-          模型与人设设置
-        </el-button>
-        <span>添加 OpenAI 兼容模型配置。</span>
       </div>
     </section>
 
@@ -1312,8 +1264,6 @@ onMounted(() => {
       :field-path="polishDialog.fieldPath"
       :field-label="polishDialog.fieldLabel"
       :current-value="polishDialog.currentValue"
-      :model-config-id="wizard.modelConfigId"
-      :models="models"
       :context="polishContext"
       @applied="handlePolishApplied"
     />

@@ -7,12 +7,12 @@ import com.chronicle.tavern.config.TavernProperties;
 import com.chronicle.tavern.dto.CreateModelConfigRequest;
 import com.chronicle.tavern.dto.ModelConfigResponse;
 import com.chronicle.tavern.dto.ModelConnectivityResponse;
-import com.chronicle.tavern.dto.SamplingParams;
+import com.chronicle.tavern.dto.ModelProviderPreset;
+import com.chronicle.tavern.dto.ProbeModelConfigRequest;
 import com.chronicle.tavern.dto.UpdateModelConfigRequest;
 import com.chronicle.tavern.entity.ModelConfig;
 import com.chronicle.tavern.mapper.ModelConfigMapper;
 import com.chronicle.tavern.service.gateway.OpenAiCompatibleLlmProvider;
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,11 +37,12 @@ import java.util.Map;
 @Service
 public class ModelConfigService {
 
-    public static final String NO_MODEL_CONFIGURED_MESSAGE = "请先在「模型与人设设置」中配置至少一个可用的模型";
+    public static final String NO_MODEL_CONFIGURED_MESSAGE = "请先配置至少一个可用的模型 API Key";
 
     private final ModelConfigMapper modelConfigMapper;
     private final CryptoService cryptoService;
     private final ObjectMapper objectMapper;
+    private final ModelProviderRegistry providerRegistry;
     private final TavernProperties properties;
     private final HttpClient probeHttpClient;
 
@@ -49,17 +50,30 @@ public class ModelConfigService {
             ModelConfigMapper modelConfigMapper,
             CryptoService cryptoService,
             ObjectMapper objectMapper,
+            ModelProviderRegistry providerRegistry,
             TavernProperties properties
     ) {
         this.modelConfigMapper = modelConfigMapper;
         this.cryptoService = cryptoService;
         this.objectMapper = objectMapper;
+        this.providerRegistry = providerRegistry;
         this.properties = properties;
         long connectTimeoutMs = properties.getLlm() != null ? properties.getLlm().getConnectTimeoutMs() : 5000;
         this.probeHttpClient = HttpClient.newBuilder()
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .connectTimeout(Duration.ofMillis(Math.max(500, connectTimeoutMs)))
                 .build();
+    }
+
+    public List<ModelProviderPreset> listPresets() {
+        return providerRegistry.listAll();
+    }
+
+    public ModelConfigResponse toResponse(ModelConfig entity) {
+        if (entity == null) {
+            return null;
+        }
+        return ModelConfigResponse.from(entity, providerRegistry.displayNameFor(entity.getProviderKey()));
     }
 
     public List<ModelConfigResponse> listMyModels(Long currentUserId) {
@@ -69,12 +83,12 @@ public class ModelConfigService {
                         .orderByDesc(ModelConfig::getIsDefault)
                         .orderByAsc(ModelConfig::getId)
         );
-        return list.stream().map(entity -> ModelConfigResponse.from(entity, objectMapper)).toList();
+        return list.stream().map(this::toResponse).toList();
     }
 
     public ModelConfigResponse getById(Long id, Long currentUserId) {
         ModelConfig config = requireOwnedConfig(id, currentUserId, "无权访问他人的模型配置");
-        return ModelConfigResponse.from(config, objectMapper);
+        return toResponse(config);
     }
 
     public ModelConfig getDefaultOrFallback(Long currentUserId) {
@@ -95,20 +109,20 @@ public class ModelConfigService {
         );
     }
 
-    public ModelConfig resolveOwnedOrDefault(Long modelConfigId, Long currentUserId) {
-        if (modelConfigId != null) {
-            return requireOwnedConfig(modelConfigId, currentUserId, "无权使用他人的模型配置");
+    public ModelConfig requireDefaultOrFallback(Long currentUserId) {
+        ModelConfig config = getDefaultOrFallback(currentUserId);
+        if (config == null) {
+            throw BusinessException.modelNotConfigured(NO_MODEL_CONFIGURED_MESSAGE);
         }
-        ModelConfig fallback = getDefaultOrFallback(currentUserId);
-        if (fallback == null) {
-            throw BusinessException.badRequest(NO_MODEL_CONFIGURED_MESSAGE);
-        }
-        return fallback;
+        return config;
     }
 
     @Transactional
     public ModelConfigResponse create(Long currentUserId, CreateModelConfigRequest request) {
-        OpenAiCompatibleLlmProvider.normalizeAndValidateBaseUrl(request.getBaseUrl());
+        ModelProviderPreset preset = providerRegistry.resolveOrThrow(request.getProviderKey());
+        String resolvedBaseUrl = resolveBaseUrlForSave(preset, request.getBaseUrl());
+        String trimmedModelName = request.getModelName().trim();
+        String resolvedName = resolveDisplayName(request.getName(), preset, trimmedModelName);
 
         Long count = modelConfigMapper.selectCount(
                 new LambdaQueryWrapper<ModelConfig>().eq(ModelConfig::getUserId, currentUserId)
@@ -121,27 +135,32 @@ public class ModelConfigService {
         }
 
         String trimmedKey = request.getApiKey().trim();
-        SamplingParams samplingParams = SamplingParams.mergeWithDefaults(request.getSamplingParams());
 
         ModelConfig entity = new ModelConfig();
         entity.setUserId(currentUserId);
-        entity.setName(request.getName().trim());
-        entity.setBaseUrl(request.getBaseUrl().trim());
+        entity.setProviderKey(preset.providerKey());
+        entity.setName(resolvedName);
+        entity.setBaseUrl(resolvedBaseUrl);
         entity.setApiKeyCipher(cryptoService.encrypt(trimmedKey));
         entity.setApiKeyMasked(cryptoService.maskApiKey(trimmedKey));
-        entity.setModelName(request.getModelName().trim());
-        entity.setSamplingParamsJson(serializeSamplingParams(samplingParams));
+        entity.setModelName(trimmedModelName);
         entity.setIsDefault(shouldBeDefault);
 
         modelConfigMapper.insert(entity);
         ModelConfig saved = modelConfigMapper.selectById(entity.getId());
-        return ModelConfigResponse.from(saved, objectMapper);
+        return toResponse(saved);
     }
 
     @Transactional
     public ModelConfigResponse update(Long id, Long currentUserId, UpdateModelConfigRequest request) {
         ModelConfig existing = requireOwnedConfig(id, currentUserId, "无权修改他人的模型配置");
-        OpenAiCompatibleLlmProvider.normalizeAndValidateBaseUrl(request.getBaseUrl());
+        String effectiveProviderKey = (request.getProviderKey() != null && !request.getProviderKey().isBlank())
+                ? request.getProviderKey()
+                : existing.getProviderKey();
+        ModelProviderPreset preset = providerRegistry.resolveOrThrow(effectiveProviderKey);
+        String resolvedBaseUrl = resolveBaseUrlForSave(preset, request.getBaseUrl());
+        String trimmedModelName = request.getModelName().trim();
+        String resolvedName = resolveDisplayName(request.getName(), preset, trimmedModelName);
 
         boolean wasDefault = Boolean.TRUE.equals(existing.getIsDefault());
         boolean newDefault;
@@ -163,9 +182,6 @@ public class ModelConfigService {
             newDefault = wasDefault;
         }
 
-        SamplingParams mergedParams = SamplingParams.mergeWithDefaults(request.getSamplingParams());
-        String paramsJson = serializeSamplingParams(mergedParams);
-
         String cipher = existing.getApiKeyCipher();
         String masked = existing.getApiKeyMasked();
         if (request.getApiKey() != null && !request.getApiKey().isBlank()) {
@@ -177,16 +193,16 @@ public class ModelConfigService {
         modelConfigMapper.update(null, new LambdaUpdateWrapper<ModelConfig>()
                 .eq(ModelConfig::getId, id)
                 .eq(ModelConfig::getUserId, currentUserId)
-                .set(ModelConfig::getName, request.getName().trim())
-                .set(ModelConfig::getBaseUrl, request.getBaseUrl().trim())
-                .set(ModelConfig::getModelName, request.getModelName().trim())
+                .set(ModelConfig::getProviderKey, preset.providerKey())
+                .set(ModelConfig::getName, resolvedName)
+                .set(ModelConfig::getBaseUrl, resolvedBaseUrl)
+                .set(ModelConfig::getModelName, trimmedModelName)
                 .set(ModelConfig::getApiKeyCipher, cipher)
                 .set(ModelConfig::getApiKeyMasked, masked)
-                .set(ModelConfig::getSamplingParamsJson, paramsJson)
                 .set(ModelConfig::getIsDefault, newDefault));
 
         ModelConfig updated = modelConfigMapper.selectById(id);
-        return ModelConfigResponse.from(updated, objectMapper);
+        return toResponse(updated);
     }
 
     @Transactional
@@ -198,7 +214,7 @@ public class ModelConfigService {
                 .eq(ModelConfig::getUserId, currentUserId)
                 .set(ModelConfig::getIsDefault, true));
         ModelConfig updated = modelConfigMapper.selectById(id);
-        return ModelConfigResponse.from(updated, objectMapper);
+        return toResponse(updated);
     }
 
     @Transactional
@@ -217,22 +233,31 @@ public class ModelConfigService {
         }
     }
 
+    public ModelConnectivityResponse probeDraft(ProbeModelConfigRequest request) {
+        ModelProviderPreset preset = providerRegistry.resolveOrThrow(request.getProviderKey());
+        String rawBaseUrl = preset.custom() ? request.getBaseUrl() : preset.baseUrl();
+        return executeConnectivityProbe(rawBaseUrl, request.getApiKey().trim(), request.getModelName().trim());
+    }
+
     public ModelConnectivityResponse testConnectivity(Long id, Long currentUserId) {
         ModelConfig config = requireOwnedConfig(id, currentUserId, "无权测试他人的模型配置");
-
         long startNanos = System.nanoTime();
-        String normalizedBaseUrl;
-        try {
-            normalizedBaseUrl = validateAndNormalizeProbeUrl(config.getBaseUrl());
-        } catch (IllegalArgumentException ex) {
-            return new ModelConnectivityResponse(false, elapsedMs(startNanos), null, "INVALID_URL", ex.getMessage());
-        }
-
         String apiKey;
         try {
             apiKey = cryptoService.decrypt(config.getApiKeyCipher());
         } catch (IllegalStateException ex) {
             return new ModelConnectivityResponse(false, elapsedMs(startNanos), null, "AUTH_ERROR", "API Key 解密失败，请重新配置密钥");
+        }
+        return executeConnectivityProbe(config.getBaseUrl(), apiKey, config.getModelName());
+    }
+
+    private ModelConnectivityResponse executeConnectivityProbe(String rawBaseUrl, String apiKey, String modelName) {
+        long startNanos = System.nanoTime();
+        String normalizedBaseUrl;
+        try {
+            normalizedBaseUrl = validateAndNormalizeProbeUrl(rawBaseUrl);
+        } catch (IllegalArgumentException ex) {
+            return new ModelConnectivityResponse(false, elapsedMs(startNanos), null, "INVALID_URL", ex.getMessage());
         }
 
         long probeTimeoutMs = properties.getLlm() != null ? properties.getLlm().getProbeTimeoutMs() : 8000;
@@ -252,7 +277,7 @@ public class ModelConfigService {
                 return new ModelConnectivityResponse(true, elapsedMs(startNanos), status, "NONE", "模型接口连通成功");
             }
             if (status == 404 || status == 405) {
-                return probeChatCompletionsFallback(normalizedBaseUrl, apiKey, config.getModelName(), timeout, startNanos);
+                return probeChatCompletionsFallback(normalizedBaseUrl, apiKey, modelName, timeout, startNanos);
             }
             return classifyFailureHttpResponse(status, modelsResp.body(), startNanos);
         } catch (HttpTimeoutException | SocketTimeoutException ex) {
@@ -269,6 +294,21 @@ public class ModelConfigService {
         } catch (IllegalArgumentException ex) {
             return new ModelConnectivityResponse(false, elapsedMs(startNanos), null, "INVALID_URL", "Base URL 格式无效");
         }
+    }
+
+    private String resolveBaseUrlForSave(ModelProviderPreset preset, String requestedBaseUrl) {
+        if (!preset.custom()) {
+            return preset.baseUrl();
+        }
+        return OpenAiCompatibleLlmProvider.normalizeAndValidateBaseUrl(requestedBaseUrl);
+    }
+
+    private String resolveDisplayName(String requestedName, ModelProviderPreset preset, String modelName) {
+        if (requestedName != null && !requestedName.isBlank()) {
+            return requestedName.trim();
+        }
+        String candidate = preset.displayName() + " · " + modelName;
+        return candidate.length() <= 100 ? candidate : candidate.substring(0, 100);
     }
 
     private ModelConnectivityResponse probeChatCompletionsFallback(
@@ -318,7 +358,7 @@ public class ModelConfigService {
 
     private String validateAndNormalizeProbeUrl(String rawUrl) {
         if (rawUrl == null || rawUrl.isBlank()) {
-            throw new IllegalArgumentException("Base URL 格式无效");
+            throw new IllegalArgumentException("Base URL 不能为空");
         }
         String trimmed = rawUrl.trim();
         URI uri;
@@ -328,8 +368,14 @@ public class ModelConfigService {
             throw new IllegalArgumentException("Base URL 格式无效");
         }
         String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase(Locale.ROOT) : "";
-        if ((!"http".equals(scheme) && !"https".equals(scheme)) || uri.getHost() == null || uri.getHost().isBlank()) {
-            throw new IllegalArgumentException("Base URL 格式无效");
+        if (!"http".equals(scheme) && !"https".equals(scheme)) {
+            throw new IllegalArgumentException("Base URL 仅支持 http:// 或 https:// 协议");
+        }
+        if (uri.getRawUserInfo() != null || uri.getUserInfo() != null) {
+            throw new IllegalArgumentException("Base URL 不允许包含认证凭据");
+        }
+        if (uri.getHost() == null || uri.getHost().isBlank()) {
+            throw new IllegalArgumentException("Base URL 缺少有效主机地址");
         }
         if (OpenAiCompatibleLlmProvider.isBlockedMetadataHost(uri.getHost())) {
             throw new IllegalArgumentException("Base URL 目标地址被安全策略禁止访问");
@@ -376,14 +422,6 @@ public class ModelConfigService {
         wrapper.orderByAsc(ModelConfig::getId)
                 .last("LIMIT 1");
         return modelConfigMapper.selectOne(wrapper);
-    }
-
-    private String serializeSamplingParams(SamplingParams params) {
-        try {
-            return objectMapper.writeValueAsString(SamplingParams.mergeWithDefaults(params));
-        } catch (JsonProcessingException ex) {
-            throw new IllegalStateException("序列化采样参数失败", ex);
-        }
     }
 
     private static long elapsedMs(long startNanos) {

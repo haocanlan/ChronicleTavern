@@ -161,7 +161,6 @@ export interface DeleteBranchResponse {
 
 export interface ExportMarkdownPayload {
   polishWithAi?: boolean
-  modelConfigId?: number | null
   targetNodeId?: number | null
   includeRpgSummary?: boolean
 }
@@ -184,7 +183,6 @@ export interface ChatSessionSummary {
   characterAvatarUrl: string | null
   userPersonaId: number | null
   userPersonaName: string | null
-  modelConfigId: number | null
   modelConfigName: string | null
   modelName: string | null
   currentNodeId: number | null
@@ -218,14 +216,12 @@ export interface CreateChatSessionPayload {
   characterCardId: number
   userPersonaId?: number | null
   useDefaultPersona?: boolean
-  modelConfigId?: number | null
   title?: string
   mountedWorldbookIds?: number[]
 }
 
 export interface UpdateChatSessionPayload {
   title?: string
-  modelConfigId?: number
   userPersonaId?: number
   clearUserPersona?: boolean
 }

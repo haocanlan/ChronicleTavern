@@ -54,14 +54,15 @@ class ModelConfigIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.length()").value(0));
 
-        // Calling gateway endpoints without any configured model returns 400
+        // Calling gateway endpoints without any configured model returns 400 + MODEL_NOT_CONFIGURED
         mockMvc.perform(post("/api/gateway/chat/stream")
                         .header("Authorization", user.bearerHeader())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "messages", List.of(Map.of("role", "user", "content", "你好"))
                         ))))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("MODEL_NOT_CONFIGURED"));
 
         mockMvc.perform(post("/api/gateway/workshop/draft")
                         .header("Authorization", user.bearerHeader())
@@ -69,21 +70,57 @@ class ModelConfigIntegrationTest extends AbstractIntegrationTest {
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "prompt", "银月森林的流浪魔药师"
                         ))))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("MODEL_NOT_CONFIGURED"));
 
-        // Creating first model automatically sets it as default, and deleting it leaves list empty
+        mockMvc.perform(post("/api/workshop/generate")
+                        .header("Authorization", user.bearerHeader())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "idea", "银月森林的流浪魔药师"
+                        ))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("MODEL_NOT_CONFIGURED"));
+
+        // Creating a chat session without any configured model also returns 400 + MODEL_NOT_CONFIGURED
+        MvcResult cardRes = mockMvc.perform(post("/api/characters")
+                        .header("Authorization", user.bearerHeader())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "name", "测试旅伴",
+                                "description", "测试简介"
+                        ))))
+                .andExpect(status().isCreated())
+                .andReturn();
+        Long cardId = objectMapper.readTree(cardRes.getResponse().getContentAsString(StandardCharsets.UTF_8))
+                .path("data").path("id").asLong();
+
+        mockMvc.perform(post("/api/chat/sessions")
+                        .header("Authorization", user.bearerHeader())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "characterCardId", cardId
+                        ))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("MODEL_NOT_CONFIGURED"));
+
+        // Creating first model via built-in preset automatically resolves baseUrl, auto-names, sets default
         MvcResult createRes = mockMvc.perform(post("/api/models")
                         .header("Authorization", user.bearerHeader())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
-                                "name", "首个真实模型",
-                                "baseUrl", "https://api.example.com/v1",
+                                "providerKey", "deepseek",
                                 "apiKey", "sk-first-model-12345678",
                                 "modelName", "deepseek-chat",
                                 "isDefault", false
                         ))))
                 .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.providerKey").value("deepseek"))
+                .andExpect(jsonPath("$.data.providerLabel").value("DeepSeek"))
+                .andExpect(jsonPath("$.data.baseUrl").value("https://api.deepseek.com/v1"))
+                .andExpect(jsonPath("$.data.name").value("DeepSeek · deepseek-chat"))
                 .andExpect(jsonPath("$.data.isDefault").value(true))
+                .andExpect(jsonPath("$.data.samplingParams").doesNotExist())
                 .andReturn();
         Long firstId = objectMapper.readTree(createRes.getResponse().getContentAsString(StandardCharsets.UTF_8))
                 .path("data").path("id").asLong();
@@ -99,6 +136,121 @@ class ModelConfigIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void providerPresetsResolutionSchemaCleanupAndDraftProbe() throws Exception {
+        TestUserSession user = registerUser("preset_user", "pass1234", "厂商预设测试员");
+
+        // 1. Verify DB schema has removed sampling_params_json and chat_session.model_config_id
+        Integer samplingColCount = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'model_config' AND COLUMN_NAME = 'sampling_params_json'",
+                Integer.class
+        );
+        Integer sessionModelColCount = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'chat_session' AND COLUMN_NAME = 'model_config_id'",
+                Integer.class
+        );
+        assertThat(samplingColCount).isZero();
+        assertThat(sessionModelColCount).isZero();
+
+        // 2. GET /api/models/presets returns common providers + custom at end
+        mockMvc.perform(get("/api/models/presets")
+                        .header("Authorization", user.bearerHeader()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(6))
+                .andExpect(jsonPath("$.data[0].providerKey").value("deepseek"))
+                .andExpect(jsonPath("$.data[0].baseUrl").value("https://api.deepseek.com/v1"))
+                .andExpect(jsonPath("$.data[0].recommendedModels.length()").value(2))
+                .andExpect(jsonPath("$.data[1].providerKey").value("openai"))
+                .andExpect(jsonPath("$.data[2].providerKey").value("siliconflow"))
+                .andExpect(jsonPath("$.data[3].providerKey").value("zhipu"))
+                .andExpect(jsonPath("$.data[4].providerKey").value("moonshot"))
+                .andExpect(jsonPath("$.data[5].providerKey").value("custom"))
+                .andExpect(jsonPath("$.data[5].custom").value(true));
+
+        // 3. Built-in preset ignores arbitrary baseUrl and always binds official preset endpoint
+        mockMvc.perform(post("/api/models")
+                        .header("Authorization", user.bearerHeader())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "providerKey", "openai",
+                                "baseUrl", "https://malicious.override.invalid/v1",
+                                "apiKey", "sk-openai-official-12345678",
+                                "modelName", "gpt-4o-mini"
+                        ))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.providerKey").value("openai"))
+                .andExpect(jsonPath("$.data.baseUrl").value("https://api.openai.com/v1"))
+                .andExpect(jsonPath("$.data.name").value("OpenAI · gpt-4o-mini"))
+                .andExpect(jsonPath("$.data.samplingParams").doesNotExist());
+
+        // 4. Unknown providerKey rejected with 400
+        mockMvc.perform(post("/api/models")
+                        .header("Authorization", user.bearerHeader())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "providerKey", "unknown_vendor",
+                                "apiKey", "sk-12345678",
+                                "modelName", "some-model"
+                        ))))
+                .andExpect(status().isBadRequest());
+
+        // 5. Custom provider requires valid baseUrl
+        mockMvc.perform(post("/api/models")
+                        .header("Authorization", user.bearerHeader())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "providerKey", "custom",
+                                "baseUrl", "",
+                                "apiKey", "sk-12345678",
+                                "modelName", "qwen2.5:7b"
+                        ))))
+                .andExpect(status().isBadRequest());
+
+        // 6. Draft probe endpoint (POST /api/models/probe) tests WireMock without persisting
+        WireMockServer wm = startWireMock();
+        String apiKey = "sk-draft-probe-987654321";
+        wm.stubFor(WireMock.get(WireMock.urlEqualTo("/v1/models"))
+                .withHeader("Authorization", WireMock.equalTo("Bearer " + apiKey))
+                .willReturn(WireMock.aResponse()
+                        .withStatus(200)
+                        .withHeader("Content-Type", "application/json")
+                        .withBody("{\"data\":[{\"id\":\"qwen2.5:7b\"}]}")));
+
+        mockMvc.perform(post("/api/models/probe")
+                        .header("Authorization", user.bearerHeader())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "providerKey", "custom",
+                                "baseUrl", wm.baseUrl() + "/v1",
+                                "apiKey", apiKey,
+                                "modelName", "qwen2.5:7b"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.success").value(true))
+                .andExpect(jsonPath("$.data.httpStatus").value(200))
+                .andExpect(jsonPath("$.data.errorType").value("NONE"));
+
+        // Draft probe rejects SSRF metadata host with INVALID_URL
+        mockMvc.perform(post("/api/models/probe")
+                        .header("Authorization", user.bearerHeader())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "providerKey", "custom",
+                                "baseUrl", "http://169.254.169.254/latest/meta-data",
+                                "apiKey", apiKey,
+                                "modelName", "qwen2.5:7b"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.success").value(false))
+                .andExpect(jsonPath("$.data.errorType").value("INVALID_URL"));
+
+        // Confirm draft probe did not create extra rows (only the OpenAI one exists)
+        mockMvc.perform(get("/api/models")
+                        .header("Authorization", user.bearerHeader()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1));
+    }
+
+    @Test
     void multiModelCrudAesGcmEncryptionNonDisclosureAndDefaultInvariants() throws Exception {
         TestUserSession user = registerUser("crypto_user", "pass1234", "加密测试员");
         String rawKey = "sk-chronicle-secret-1234567890abcd";
@@ -108,21 +260,20 @@ class ModelConfigIntegrationTest extends AbstractIntegrationTest {
                         .header("Authorization", user.bearerHeader())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
+                                "providerKey", "custom",
                                 "name", "主战 OpenAI",
                                 "baseUrl", "https://api.example.com/v1",
                                 "apiKey", rawKey,
                                 "modelName", "gpt-4o-mini",
-                                "samplingParams", Map.of("temperature", 0.8),
                                 "isDefault", true
                         ))))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.name").value("主战 OpenAI"))
+                .andExpect(jsonPath("$.data.providerKey").value("custom"))
                 .andExpect(jsonPath("$.data.apiKeyMasked").value("sk-c****abcd"))
                 .andExpect(jsonPath("$.data.hasApiKey").value(true))
                 .andExpect(jsonPath("$.data.isDefault").value(true))
-                .andExpect(jsonPath("$.data.samplingParams.temperature").value(0.8))
-                .andExpect(jsonPath("$.data.samplingParams.topP").value(0.9))
-                .andExpect(jsonPath("$.data.samplingParams.maxTokens").value(2048))
+                .andExpect(jsonPath("$.data.samplingParams").doesNotExist())
                 .andReturn();
 
         String createABody = createARes.getResponse().getContentAsString(StandardCharsets.UTF_8);
@@ -181,11 +332,11 @@ class ModelConfigIntegrationTest extends AbstractIntegrationTest {
 
         // PUT with blank apiKey preserves existing cipher & mask
         Map<String, Object> keepKeyUpdate = new LinkedHashMap<>();
+        keepKeyUpdate.put("providerKey", "custom");
         keepKeyUpdate.put("name", "主战 OpenAI Pro");
         keepKeyUpdate.put("baseUrl", "https://api.example.com/v1");
         keepKeyUpdate.put("apiKey", "   ");
         keepKeyUpdate.put("modelName", "gpt-4o");
-        keepKeyUpdate.put("samplingParams", Map.of("temperature", 1.1, "maxTokens", 4096));
 
         MvcResult keepKeyRes = mockMvc.perform(put("/api/models/{id}", modelAId)
                         .header("Authorization", user.bearerHeader())
@@ -361,25 +512,26 @@ class ModelConfigIntegrationTest extends AbstractIntegrationTest {
                         .header("Authorization", bob.bearerHeader()))
                 .andExpect(status().isForbidden());
 
+        // Bob has no model configured; gateway endpoints always resolve Bob's own default model (never Alice's)
         mockMvc.perform(post("/api/gateway/chat/stream")
                         .header("Authorization", bob.bearerHeader())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
-                                "modelConfigId", aliceModelId,
                                 "messages", List.of(Map.of("role", "user", "content", "hello"))
                         ))))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("MODEL_NOT_CONFIGURED"));
 
         mockMvc.perform(post("/api/gateway/workshop/draft")
                         .header("Authorization", bob.bearerHeader())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
-                                "modelConfigId", aliceModelId,
                                 "prompt", "窃取模型"
                         ))))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("MODEL_NOT_CONFIGURED"));
 
-        // 404 Not Found for missing model ID across CRUD, default, test, and gateway endpoints
+        // 404 Not Found for missing model ID across CRUD, default, and test endpoints
         mockMvc.perform(get("/api/models/{id}", missingId)
                         .header("Authorization", alice.bearerHeader()))
                 .andExpect(status().isNotFound());
@@ -404,24 +556,6 @@ class ModelConfigIntegrationTest extends AbstractIntegrationTest {
 
         mockMvc.perform(post("/api/models/{id}/test", missingId)
                         .header("Authorization", alice.bearerHeader()))
-                .andExpect(status().isNotFound());
-
-        mockMvc.perform(post("/api/gateway/chat/stream")
-                        .header("Authorization", alice.bearerHeader())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of(
-                                "modelConfigId", missingId,
-                                "messages", List.of(Map.of("role", "user", "content", "hello"))
-                        ))))
-                .andExpect(status().isNotFound());
-
-        mockMvc.perform(post("/api/gateway/workshop/draft")
-                        .header("Authorization", alice.bearerHeader())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of(
-                                "modelConfigId", missingId,
-                                "prompt", "不存在的模型"
-                        ))))
                 .andExpect(status().isNotFound());
     }
 
@@ -561,20 +695,18 @@ class ModelConfigIntegrationTest extends AbstractIntegrationTest {
         // 1. WireMock OpenAI-compatible SSE stream with RPG markers split across delta boundaries
         WireMockServer wm = startWireMock();
         String apiKey = "sk-wiremock-gateway-key-778899";
-        MvcResult wmModelRes = mockMvc.perform(post("/api/models")
+        mockMvc.perform(post("/api/models")
                         .header("Authorization", user.bearerHeader())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
+                                "providerKey", "custom",
                                 "name", "WireMock Gateway",
                                 "baseUrl", wm.baseUrl() + "/v1",
                                 "apiKey", apiKey,
-                                "modelName", "gpt-4o-stub",
-                                "samplingParams", Map.of("temperature", 0.65, "topP", 0.88, "maxTokens", 1500)
+                                "modelName", "gpt-4o-stub"
                         ))))
                 .andExpect(status().isCreated())
-                .andReturn();
-        Long wmModelId = objectMapper.readTree(wmModelRes.getResponse().getContentAsString(StandardCharsets.UTF_8))
-                .path("data").path("id").asLong();
+                .andExpect(jsonPath("$.data.samplingParams").doesNotExist());
 
         // Split <!--RPG_STATE_START--> and <!--RPG_STATE_END--> across multiple SSE delta chunks
         String wiremockSse = buildOpenAiSseBody(List.of(
@@ -598,7 +730,6 @@ class ModelConfigIntegrationTest extends AbstractIntegrationTest {
                         .header("Authorization", user.bearerHeader())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
-                                "modelConfigId", wmModelId,
                                 "characterName", "艾琳",
                                 "messages", List.of(Map.of("role", "user", "content", "今晚雨好大"))
                         ))))
@@ -635,10 +766,14 @@ class ModelConfigIntegrationTest extends AbstractIntegrationTest {
                 .contains("<!--RPG_STATE_END-->");
         assertThat(wmDones).hasSize(1);
 
+        // Verify fixed server-side default sampling params are sent to upstream LLM
         wm.verify(1, WireMock.postRequestedFor(WireMock.urlEqualTo("/v1/chat/completions"))
                 .withHeader("Authorization", WireMock.equalTo("Bearer " + apiKey))
                 .withRequestBody(WireMock.matchingJsonPath("$.model", WireMock.equalTo("gpt-4o-stub")))
-                .withRequestBody(WireMock.matchingJsonPath("$.stream", WireMock.equalTo("true"))));
+                .withRequestBody(WireMock.matchingJsonPath("$.stream", WireMock.equalTo("true")))
+                .withRequestBody(WireMock.matchingJsonPath("$.temperature", WireMock.equalTo("0.7")))
+                .withRequestBody(WireMock.matchingJsonPath("$.top_p", WireMock.equalTo("0.9")))
+                .withRequestBody(WireMock.matchingJsonPath("$.max_tokens", WireMock.equalTo("2048"))));
 
         // 4. WireMock Workshop Draft verifying Authorization: Bearer <decryptedKey>
         wm.resetAll();
@@ -676,7 +811,6 @@ class ModelConfigIntegrationTest extends AbstractIntegrationTest {
                         .header("Authorization", user.bearerHeader())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
-                                "modelConfigId", wmModelId,
                                 "prompt", "赛博朋克情报掮客",
                                 "tags", List.of("赛博朋克"),
                                 "styleHint", "冷峻硬核"
@@ -689,7 +823,10 @@ class ModelConfigIntegrationTest extends AbstractIntegrationTest {
         wm.verify(1, WireMock.postRequestedFor(WireMock.urlEqualTo("/v1/chat/completions"))
                 .withHeader("Authorization", WireMock.equalTo("Bearer " + apiKey))
                 .withRequestBody(WireMock.matchingJsonPath("$.response_format.type", WireMock.equalTo("json_object")))
-                .withRequestBody(WireMock.matchingJsonPath("$.stream", WireMock.equalTo("false"))));
+                .withRequestBody(WireMock.matchingJsonPath("$.stream", WireMock.equalTo("false")))
+                .withRequestBody(WireMock.matchingJsonPath("$.temperature", WireMock.equalTo("0.7")))
+                .withRequestBody(WireMock.matchingJsonPath("$.top_p", WireMock.equalTo("0.9")))
+                .withRequestBody(WireMock.matchingJsonPath("$.max_tokens", WireMock.equalTo("2048"))));
     }
 
     private void assertNoSecretDisclosure(String responseBody, String plaintextKey) {

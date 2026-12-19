@@ -12,12 +12,12 @@ public class ModelConfig {
     @TableId(type = IdType.AUTO)
     private Long id;
     private Long userId;
+    private String providerKey;
     private String name;
     private String baseUrl;
     private String apiKeyCipher;
     private String apiKeyMasked;
     private String modelName;
-    private String samplingParamsJson;
     private Boolean isDefault;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
@@ -36,6 +36,14 @@ public class ModelConfig {
 
     public void setUserId(Long userId) {
         this.userId = userId;
+    }
+
+    public String getProviderKey() {
+        return providerKey;
+    }
+
+    public void setProviderKey(String providerKey) {
+        this.providerKey = providerKey;
     }
 
     public String getName() {
@@ -76,14 +84,6 @@ public class ModelConfig {
 
     public void setModelName(String modelName) {
         this.modelName = modelName;
-    }
-
-    public String getSamplingParamsJson() {
-        return samplingParamsJson;
-    }
-
-    public void setSamplingParamsJson(String samplingParamsJson) {
-        this.samplingParamsJson = samplingParamsJson;
     }
 
     public Boolean getIsDefault() {

@@ -1,16 +1,16 @@
 package com.chronicle.tavern.dto;
 
-import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import jakarta.validation.constraints.NotBlank;
 
 public class UpdateModelConfigRequest {
 
-    @NotBlank(message = "配置名称不能为空")
+    @Size(max = 32, message = "厂商标识长度不能超过 32 个字符")
+    private String providerKey;
+
     @Size(max = 100, message = "配置名称长度不能超过 100 个字符")
     private String name;
 
-    @NotBlank(message = "Base URL 不能为空")
     @Size(max = 512, message = "Base URL 长度不能超过 512 个字符")
     private String baseUrl;
 
@@ -21,10 +21,15 @@ public class UpdateModelConfigRequest {
     @Size(max = 128, message = "模型标识长度不能超过 128 个字符")
     private String modelName;
 
-    @Valid
-    private SamplingParams samplingParams;
-
     private Boolean isDefault;
+
+    public String getProviderKey() {
+        return providerKey;
+    }
+
+    public void setProviderKey(String providerKey) {
+        this.providerKey = providerKey;
+    }
 
     public String getName() {
         return name;
@@ -56,14 +61,6 @@ public class UpdateModelConfigRequest {
 
     public void setModelName(String modelName) {
         this.modelName = modelName;
-    }
-
-    public SamplingParams getSamplingParams() {
-        return samplingParams;
-    }
-
-    public void setSamplingParams(SamplingParams samplingParams) {
-        this.samplingParams = samplingParams;
     }
 
     public Boolean getIsDefault() {

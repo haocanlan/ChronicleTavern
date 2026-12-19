@@ -45,7 +45,6 @@ public class ChatService {
     private final CharacterCardMapper characterCardMapper;
     private final CharacterCardService characterCardService;
     private final UserPersonaMapper userPersonaMapper;
-    private final ModelConfigMapper modelConfigMapper;
     private final ModelConfigService modelConfigService;
     private final WorldbookMapper worldbookMapper;
     private final WorldbookEntryMapper worldbookEntryMapper;
@@ -63,7 +62,6 @@ public class ChatService {
             CharacterCardMapper characterCardMapper,
             CharacterCardService characterCardService,
             UserPersonaMapper userPersonaMapper,
-            ModelConfigMapper modelConfigMapper,
             ModelConfigService modelConfigService,
             WorldbookMapper worldbookMapper,
             WorldbookEntryMapper worldbookEntryMapper,
@@ -80,7 +78,6 @@ public class ChatService {
         this.characterCardMapper = characterCardMapper;
         this.characterCardService = characterCardService;
         this.userPersonaMapper = userPersonaMapper;
-        this.modelConfigMapper = modelConfigMapper;
         this.modelConfigService = modelConfigService;
         this.worldbookMapper = worldbookMapper;
         this.worldbookEntryMapper = worldbookEntryMapper;
@@ -121,7 +118,6 @@ public class ChatService {
 
         Set<Long> charIds = sessions.stream().map(ChatSession::getCharacterCardId).filter(Objects::nonNull).collect(Collectors.toSet());
         Set<Long> personaIds = sessions.stream().map(ChatSession::getUserPersonaId).filter(Objects::nonNull).collect(Collectors.toSet());
-        Set<Long> modelIds = sessions.stream().map(ChatSession::getModelConfigId).filter(Objects::nonNull).collect(Collectors.toSet());
         List<Long> sessionIds = sessions.stream().map(ChatSession::getId).toList();
 
         Map<Long, CharacterCard> charMap = charIds.isEmpty() ? Collections.emptyMap()
@@ -130,9 +126,6 @@ public class ChatService {
         Map<Long, UserPersona> personaMap = personaIds.isEmpty() ? Collections.emptyMap()
                 : userPersonaMapper.selectBatchIds(personaIds).stream()
                 .collect(Collectors.toMap(UserPersona::getId, p -> p));
-        Map<Long, ModelConfig> modelMap = modelIds.isEmpty() ? Collections.emptyMap()
-                : modelConfigMapper.selectBatchIds(modelIds).stream()
-                .collect(Collectors.toMap(ModelConfig::getId, m -> m));
 
         List<ChatMessageNode> allNodes = chatMessageNodeMapper.selectList(
                 new LambdaQueryWrapper<ChatMessageNode>()
@@ -141,22 +134,18 @@ public class ChatService {
         Map<Long, List<ChatMessageNode>> nodesBySession = allNodes.stream()
                 .collect(Collectors.groupingBy(ChatMessageNode::getSessionId));
 
-        ModelConfig fallbackModel = modelConfigService.getDefaultOrFallback(currentUserId);
+        ModelConfig activeModel = modelConfigService.getDefaultOrFallback(currentUserId);
 
         List<ChatSessionSummaryResponse> result = new ArrayList<>(sessions.size());
         for (ChatSession session : sessions) {
             CharacterCard card = charMap.get(session.getCharacterCardId());
             UserPersona persona = session.getUserPersonaId() != null ? personaMap.get(session.getUserPersonaId()) : null;
-            ModelConfig model = session.getModelConfigId() != null ? modelMap.get(session.getModelConfigId()) : null;
-            if (model == null) {
-                model = fallbackModel;
-            }
             List<ChatMessageNode> sessionNodes = nodesBySession.getOrDefault(session.getId(), Collections.emptyList());
             List<ChatMessageNode> activePath = buildLinearHistory(sessionNodes, session.getCurrentNodeId());
             ChatMessageNode tailNode = activePath.isEmpty() ? null : activePath.get(activePath.size() - 1);
             SessionWorldbookBindings bindings = parseBindings(session.getWorldbookBindingsJson());
 
-            result.add(toSummaryResponse(session, card, persona, model, tailNode, activePath.size(), bindings));
+            result.add(toSummaryResponse(session, card, persona, activeModel, tailNode, activePath.size(), bindings));
         }
         return result;
     }
@@ -164,11 +153,10 @@ public class ChatService {
     @Transactional
     public ChatSessionDetailResponse createSession(Long currentUserId, CreateChatSessionRequest request) {
         CharacterCard character = requireOwnedCharacter(request.getCharacterCardId(), currentUserId);
+        // Ensure user has at least one configured model before starting a conversation
+        modelConfigService.requireDefaultOrFallback(currentUserId);
 
         UserPersona persona = resolvePersonaForCreate(currentUserId, request.getUserPersonaId(), request.getUseDefaultPersona());
-        ModelConfig modelConfig = request.getModelConfigId() != null
-                ? modelConfigService.resolveOwnedOrDefault(request.getModelConfigId(), currentUserId)
-                : modelConfigService.getDefaultOrFallback(currentUserId);
 
         List<Long> mountedWorldbookIds = resolveInitialMountedWorldbooks(currentUserId, character, request.getMountedWorldbookIds());
         SessionWorldbookBindings bindings = new SessionWorldbookBindings(mountedWorldbookIds, new LinkedHashMap<>());
@@ -181,7 +169,6 @@ public class ChatService {
         session.setUserId(currentUserId);
         session.setCharacterCardId(character.getId());
         session.setUserPersonaId(persona != null ? persona.getId() : null);
-        session.setModelConfigId(modelConfig != null ? modelConfig.getId() : null);
         session.setCurrentNodeId(null);
         session.setWorldbookBindingsJson(writeJson(bindings));
         session.setTitle(title);
@@ -240,11 +227,6 @@ public class ChatService {
                 throw BusinessException.badRequest("会话标题不能为空");
             }
             update.set(ChatSession::getTitle, trimmedTitle);
-            changed = true;
-        }
-        if (request.getModelConfigId() != null) {
-            ModelConfig model = modelConfigService.resolveOwnedOrDefault(request.getModelConfigId(), currentUserId);
-            update.set(ChatSession::getModelConfigId, model.getId());
             changed = true;
         }
         if (Boolean.TRUE.equals(request.getClearUserPersona())) {
@@ -365,7 +347,7 @@ public class ChatService {
         }
 
         UserPersona persona = resolveEffectivePersona(session.getUserPersonaId(), currentUserId);
-        ModelConfig modelConfig = requireEffectiveModelConfig(session.getModelConfigId(), currentUserId);
+        ModelConfig modelConfig = modelConfigService.requireDefaultOrFallback(currentUserId);
 
         List<ChatMessageNode> allNodes = chatMessageNodeMapper.selectList(
                 new LambdaQueryWrapper<ChatMessageNode>()
@@ -468,7 +450,7 @@ public class ChatService {
         }
 
         UserPersona persona = resolveEffectivePersona(session.getUserPersonaId(), currentUserId);
-        ModelConfig modelConfig = requireEffectiveModelConfig(session.getModelConfigId(), currentUserId);
+        ModelConfig modelConfig = modelConfigService.requireDefaultOrFallback(currentUserId);
 
         List<ChatMessageNode> allNodes = chatMessageNodeMapper.selectList(
                 new LambdaQueryWrapper<ChatMessageNode>()
@@ -573,7 +555,7 @@ public class ChatService {
         }
 
         UserPersona persona = resolveEffectivePersona(session.getUserPersonaId(), currentUserId);
-        ModelConfig modelConfig = requireEffectiveModelConfig(session.getModelConfigId(), currentUserId);
+        ModelConfig modelConfig = modelConfigService.requireDefaultOrFallback(currentUserId);
 
         List<ChatMessageNode> allNodes = chatMessageNodeMapper.selectList(
                 new LambdaQueryWrapper<ChatMessageNode>()
@@ -1143,10 +1125,8 @@ public class ChatService {
         String usedModelName = null;
 
         if (polishWithAi) {
-            ModelConfig modelConfig = (request.getModelConfigId() != null)
-                    ? modelConfigService.resolveOwnedOrDefault(request.getModelConfigId(), currentUserId)
-                    : requireEffectiveModelConfig(session.getModelConfigId(), currentUserId);
-            usedModelName = modelConfig != null ? modelConfig.getModelName() : null;
+            ModelConfig modelConfig = modelConfigService.requireDefaultOrFallback(currentUserId);
+            usedModelName = modelConfig.getModelName();
             List<String> milestoneTitles = timelineMilestones.stream()
                     .map(RpgUnlockedMilestone::milestoneTitle)
                     .filter(t -> t != null && !t.isBlank())
@@ -1293,8 +1273,8 @@ public class ChatService {
         UserPersona personaEntity = resolveEffectivePersona(session.getUserPersonaId(), currentUserId);
         PersonaResponse personaResp = personaEntity != null ? PersonaResponse.from(personaEntity) : null;
 
-        ModelConfig modelEntity = resolveEffectiveModelConfig(session.getModelConfigId(), currentUserId);
-        ModelConfigResponse modelResp = modelEntity != null ? ModelConfigResponse.from(modelEntity, objectMapper) : null;
+        ModelConfig modelEntity = modelConfigService.getDefaultOrFallback(currentUserId);
+        ModelConfigResponse modelResp = modelConfigService.toResponse(modelEntity);
 
         SessionWorldbookBindings bindings = parseBindings(session.getWorldbookBindingsJson());
         List<SessionWorldbookResponse> mountedWorldbooks = resolveMountedWorldbooks(
@@ -1494,7 +1474,6 @@ public class ChatService {
                 card != null ? card.getAvatarUrl() : null,
                 persona != null ? persona.getId() : null,
                 persona != null ? persona.getName() : null,
-                model != null ? model.getId() : session.getModelConfigId(),
                 model != null ? model.getName() : null,
                 model != null ? model.getModelName() : null,
                 session.getCurrentNodeId(),
@@ -1888,24 +1867,6 @@ public class ChatService {
             return null;
         }
         return persona;
-    }
-
-    private ModelConfig resolveEffectiveModelConfig(Long modelConfigId, Long currentUserId) {
-        if (modelConfigId != null) {
-            ModelConfig config = modelConfigMapper.selectById(modelConfigId);
-            if (config != null && config.getUserId().equals(currentUserId)) {
-                return config;
-            }
-        }
-        return modelConfigService.getDefaultOrFallback(currentUserId);
-    }
-
-    private ModelConfig requireEffectiveModelConfig(Long modelConfigId, Long currentUserId) {
-        ModelConfig config = resolveEffectiveModelConfig(modelConfigId, currentUserId);
-        if (config == null) {
-            throw BusinessException.badRequest(ModelConfigService.NO_MODEL_CONFIGURED_MESSAGE);
-        }
-        return config;
     }
 
     private List<Long> resolveInitialMountedWorldbooks(

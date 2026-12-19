@@ -14,7 +14,6 @@ public class ChatSession {
     private Long userId;
     private Long characterCardId;
     private Long userPersonaId;
-    private Long modelConfigId;
     private Long currentNodeId;
     private String worldbookBindingsJson;
     private String title;
@@ -51,14 +50,6 @@ public class ChatSession {
 
     public void setUserPersonaId(Long userPersonaId) {
         this.userPersonaId = userPersonaId;
-    }
-
-    public Long getModelConfigId() {
-        return modelConfigId;
-    }
-
-    public void setModelConfigId(Long modelConfigId) {
-        this.modelConfigId = modelConfigId;
     }
 
     public Long getCurrentNodeId() {

@@ -73,7 +73,7 @@ public class GatewayController {
     public SseEmitter streamChat(@Valid @RequestBody GatewayStreamRequest request) {
         // Synchronously resolve user and verify ModelConfig ownership before async SseEmitter work
         Long userId = CurrentUserContext.requireUserId();
-        ModelConfig config = modelConfigService.resolveOwnedOrDefault(request.getModelConfigId(), userId);
+        ModelConfig config = modelConfigService.requireDefaultOrFallback(userId);
 
         LlmChatRequest llmRequest = new LlmChatRequest(
                 request.getMessages(),
@@ -125,7 +125,7 @@ public class GatewayController {
     @PostMapping("/workshop/draft")
     public ApiResponse<JsonNode> generateWorkshopDraft(@Valid @RequestBody GatewayWorkshopRequest request) {
         Long userId = CurrentUserContext.requireUserId();
-        ModelConfig config = modelConfigService.resolveOwnedOrDefault(request.getModelConfigId(), userId);
+        ModelConfig config = modelConfigService.requireDefaultOrFallback(userId);
         LlmWorkshopRequest llmRequest = new LlmWorkshopRequest(
                 request.getPrompt(),
                 request.getTags(),

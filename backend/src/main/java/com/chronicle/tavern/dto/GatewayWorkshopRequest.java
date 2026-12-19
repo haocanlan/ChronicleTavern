@@ -7,8 +7,6 @@ import java.util.List;
 
 public class GatewayWorkshopRequest {
 
-    private Long modelConfigId;
-
     @NotBlank(message = "创作灵感提示词不能为空")
     @Size(max = 4000, message = "创作灵感提示词不能超过 4000 个字符")
     private String prompt;
@@ -17,14 +15,6 @@ public class GatewayWorkshopRequest {
 
     @Size(max = 500, message = "文风偏好提示不能超过 500 个字符")
     private String styleHint;
-
-    public Long getModelConfigId() {
-        return modelConfigId;
-    }
-
-    public void setModelConfigId(Long modelConfigId) {
-        this.modelConfigId = modelConfigId;
-    }
 
     public String getPrompt() {
         return prompt;

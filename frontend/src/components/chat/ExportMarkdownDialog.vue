@@ -4,22 +4,22 @@ import { ElMessage } from 'element-plus'
 import { CopyDocument, Document, Download, MagicStick, View } from '@element-plus/icons-vue'
 import MarkdownContent from './MarkdownContent.vue'
 import { downloadExportMarkdownApi, previewExportMarkdownApi } from '@/api/chat'
+import { useModelSetupStore } from '@/stores/modelSetup'
 import type { ChatSessionDetail, ExportMarkdownResponse } from '@/types/chat'
-import type { ModelConfigResponse } from '@/types/model'
 
 const props = defineProps<{
   visible: boolean
   detail: ChatSessionDetail | null
-  models: ModelConfigResponse[]
 }>()
 
 const emit = defineEmits<{
   (e: 'update:visible', val: boolean): void
 }>()
 
+const modelSetupStore = useModelSetupStore()
+
 const polishWithAi = ref(false)
 const includeRpgSummary = ref(true)
-const selectedModelId = ref<number | null>(null)
 const previewMode = ref<'rendered' | 'raw'>('rendered')
 const previewLoading = ref(false)
 const downloading = ref(false)
@@ -30,12 +30,6 @@ watch(
   (vis) => {
     if (vis) {
       previewResult.value = null
-      selectedModelId.value =
-        props.detail?.model?.id ??
-        props.detail?.session.modelConfigId ??
-        props.models.find((m) => m.isDefault)?.id ??
-        props.models[0]?.id ??
-        null
     }
   }
 )
@@ -50,14 +44,24 @@ function handleClose() {
 
 async function handleGeneratePreview() {
   if (!props.detail) return
+  const sessionId = props.detail.session.id
   previewLoading.value = true
   try {
-    previewResult.value = await previewExportMarkdownApi(props.detail.session.id, {
-      polishWithAi: polishWithAi.value,
-      modelConfigId: polishWithAi.value ? selectedModelId.value : null,
-      targetNodeId: activeNodeId.value,
-      includeRpgSummary: includeRpgSummary.value
-    })
+    const guarded = await modelSetupStore.runWithModelGuard(
+      () =>
+        previewExportMarkdownApi(sessionId, {
+          polishWithAi: polishWithAi.value,
+          targetNodeId: activeNodeId.value,
+          includeRpgSummary: includeRpgSummary.value
+        }),
+      {
+        heading: '先配置默认模型以启用 AI 润色',
+        subtitle: '配置并校验通过后将自动继续生成润色预览。'
+      }
+    )
+    if (guarded.executed && guarded.result) {
+      previewResult.value = guarded.result
+    }
   } catch (err) {
     ElMessage.error(err instanceof Error ? err.message : '生成战报预览失败')
   } finally {
@@ -67,19 +71,29 @@ async function handleGeneratePreview() {
 
 async function handleDownload() {
   if (!props.detail) return
+  const sessionId = props.detail.session.id
+  const fallbackName = `${props.detail.session.title || 'chronicle-story'}.md`
   downloading.value = true
   try {
-    const filename = await downloadExportMarkdownApi(
-      props.detail.session.id,
+    const guarded = await modelSetupStore.runWithModelGuard(
+      () =>
+        downloadExportMarkdownApi(
+          sessionId,
+          {
+            polishWithAi: polishWithAi.value,
+            targetNodeId: activeNodeId.value,
+            includeRpgSummary: includeRpgSummary.value
+          },
+          fallbackName
+        ),
       {
-        polishWithAi: polishWithAi.value,
-        modelConfigId: polishWithAi.value ? selectedModelId.value : null,
-        targetNodeId: activeNodeId.value,
-        includeRpgSummary: includeRpgSummary.value
-      },
-      `${props.detail.session.title || 'chronicle-story'}.md`
+        heading: '先配置默认模型以启用 AI 润色',
+        subtitle: '配置并校验通过后将自动继续导出战报。'
+      }
     )
-    ElMessage.success(`已导出 Markdown 战报：${filename}`)
+    if (guarded.executed && guarded.result) {
+      ElMessage.success(`已导出 Markdown 战报：${guarded.result}`)
+    }
   } catch (err) {
     ElMessage.error(err instanceof Error ? err.message : '导出 Markdown 战报失败')
   } finally {
@@ -147,29 +161,10 @@ async function handleCopyMarkdown() {
               <span>启用 AI 轻小说润色</span>
             </div>
             <div class="text-xs mt-0.5" style="color: var(--tavern-text-muted)">
-              调用选定模型自动为当前主线补全章节标题与场景过渡旁白，同时完整保留核心对话与已解锁里程碑。
+              使用当前默认模型为当前主线补全章节标题与场景过渡旁白，同时完整保留核心对话与已解锁里程碑。
             </div>
           </div>
           <el-switch v-model="polishWithAi" data-testid="export-polish-switch" />
-        </div>
-
-        <div v-if="polishWithAi" class="pt-2 border-t space-y-1.5" style="border-color: var(--tavern-border-subtle)">
-          <label class="text-xs font-semibold block" style="color: var(--tavern-text-secondary)">
-            润色所用模型
-          </label>
-          <el-select
-            v-model="selectedModelId"
-            placeholder="选择用于战报润色的模型"
-            class="w-full"
-            data-testid="export-model-select"
-          >
-            <el-option
-              v-for="m in models"
-              :key="m.id"
-              :label="`${m.name} (${m.modelName})`"
-              :value="m.id"
-            />
-          </el-select>
         </div>
 
         <div

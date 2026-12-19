@@ -14,8 +14,6 @@ public class CreateChatSessionRequest {
 
     private Boolean useDefaultPersona;
 
-    private Long modelConfigId;
-
     @Size(max = 200, message = "会话标题不能超过 200 个字符")
     private String title;
 
@@ -43,14 +41,6 @@ public class CreateChatSessionRequest {
 
     public void setUseDefaultPersona(Boolean useDefaultPersona) {
         this.useDefaultPersona = useDefaultPersona;
-    }
-
-    public Long getModelConfigId() {
-        return modelConfigId;
-    }
-
-    public void setModelConfigId(Long modelConfigId) {
-        this.modelConfigId = modelConfigId;
     }
 
     public String getTitle() {

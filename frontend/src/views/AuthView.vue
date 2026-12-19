@@ -2,7 +2,7 @@
 import { reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
-import { Sunny, Moon, User, Lock, EditPen } from '@element-plus/icons-vue'
+import { EditPen, Lock, Moon, Sunny, User } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import { useThemeStore } from '@/stores/theme'
 
@@ -110,77 +110,199 @@ async function handleRegister() {
 </script>
 
 <template>
-  <div class="min-h-screen flex flex-col justify-between px-4 py-6 sm:px-8">
-    <!-- Top bar with theme switcher -->
-    <div class="max-w-5xl w-full mx-auto flex items-center justify-between">
-      <div class="flex items-center gap-3">
-        <div
-          class="w-10 h-10 rounded-xl flex items-center justify-center tavern-amber-glow"
-          style="background: linear-gradient(135deg, #d99b38 0%, #8f4f1d 100%); color: #1a120a"
+  <div
+    class="min-h-screen flex flex-col justify-between px-6 py-6 sm:px-10"
+    style="background: var(--tavern-bg-base)"
+  >
+    <!-- Minimal Theater Top Bar -->
+    <header class="max-w-[1040px] w-full mx-auto flex items-center justify-between">
+      <div class="flex items-center gap-2.5">
+        <span
+          class="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
+          style="background: var(--tavern-accent-soft); color: var(--tavern-accent)"
         >
-          <svg viewBox="0 0 24 24" class="w-5 h-5" fill="currentColor" aria-hidden="true">
+          <svg viewBox="0 0 24 24" class="w-4 h-4" fill="currentColor" aria-hidden="true">
             <path
               d="M12 2L14.5 7H17a1 1 0 0 1 1 1v2h-1.2l-.6 8.2A2.8 2.8 0 0 1 13.4 21h-2.8a2.8 2.8 0 0 1-2.8-2.8L7.2 10H6V8a1 1 0 0 1 1-1h2.5L12 2zm0 7a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"
             />
           </svg>
-        </div>
-        <div>
-          <div class="text-base font-bold" style="color: var(--tavern-text-primary)">编年史酒馆</div>
-          <div class="text-[11px] uppercase tracking-widest" style="color: var(--tavern-accent-bright)">
-            ChronicleTavern
-          </div>
-        </div>
+        </span>
+        <span
+          class="text-[15px] font-semibold tracking-[-0.015em]"
+          style="color: var(--tavern-text-primary)"
+        >
+          编年史酒馆
+        </span>
       </div>
 
-      <el-button round @click="themeStore.toggleTheme()">
-        <el-icon class="mr-1.5">
+      <button
+        type="button"
+        class="inline-flex items-center gap-1.5 h-8 px-3 rounded-full border text-xs font-medium cursor-pointer transition-colors hover:bg-[var(--tavern-bg-hover)]"
+        style="
+          background: var(--tavern-bg-elevated);
+          border-color: var(--tavern-border-subtle);
+          color: var(--tavern-text-secondary);
+        "
+        data-testid="auth-theme-toggle"
+        @click="themeStore.toggleTheme()"
+      >
+        <el-icon :size="13">
           <Sunny v-if="themeStore.theme === 'dark'" />
           <Moon v-else />
         </el-icon>
-        {{ themeStore.theme === 'dark' ? '浅色羊皮纸' : '暗黑酒馆' }}
-      </el-button>
-    </div>
+        <span>{{ themeStore.theme === 'dark' ? '日间纸韵' : '夜间剧场' }}</span>
+      </button>
+    </header>
 
-    <!-- Center Glass Card -->
-    <div class="max-w-5xl w-full mx-auto my-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-      <!-- Atmospheric Intro -->
-      <div class="lg:col-span-6 space-y-5">
-        <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold tavern-badge-gold">
-          沉浸式 AI 角色扮演 · RPG 平行宇宙
-        </span>
-        <h1 class="text-3xl sm:text-4xl font-bold leading-tight m-0" style="color: var(--tavern-text-primary)">
-          推开酒馆木门，<br />
-          开启属于你的多线编年史
-        </h1>
-        <p class="text-sm sm:text-base leading-relaxed m-0" style="color: var(--tavern-text-secondary)">
-          在编年史酒馆中创建专属玩家人设、管理私人角色库与世界书、体验实时 RPG 数值驱动与平行宇宙剧情树回档。
-        </p>
-      </div>
+    <!-- Symmetric Two-Zone Theater Stage -->
+    <main class="max-w-[1040px] w-full mx-auto my-10 grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-14 items-center">
+      <!-- Left Zone: Brand Manifesto + Authentic Short-Script Goal & Branch Slice Preview -->
+      <section class="lg:col-span-6 space-y-8">
+        <div class="space-y-4">
+          <h1
+            class="text-[34px] sm:text-[42px] font-semibold leading-[1.12] tracking-[-0.03em] m-0"
+            style="color: var(--tavern-text-primary)"
+          >
+            一句话，<br />
+            开启今夜的短剧本。
+          </h1>
+          <p
+            class="text-[15px] leading-[1.68] m-0 max-w-[44ch]"
+            style="color: var(--tavern-text-secondary)"
+          >
+            从单句脑洞生成可玩角色与世界观，在 8–15 轮小目标推进中体验轻量 RPG 成长，随时分叉重演平行结局。
+          </p>
+        </div>
 
-      <!-- Auth Form Panel -->
-      <div class="lg:col-span-6">
-        <div class="tavern-glass rounded-2xl p-6 sm:p-8">
-          <div class="flex rounded-xl p-1 mb-6" style="background: var(--tavern-accent-soft)">
+        <!-- Authentic Short-Script & Branch Slice Proof Card -->
+        <div
+          class="rounded-2xl p-5 border space-y-4"
+          style="background: var(--tavern-bg-elevated); border-color: var(--tavern-border-subtle)"
+          aria-label="短剧本切片预览"
+        >
+          <div class="flex items-center justify-between gap-3">
+            <div class="flex items-center gap-2 min-w-0">
+              <span
+                class="w-2 h-2 rounded-full shrink-0"
+                style="background: var(--tavern-accent)"
+              />
+              <span
+                class="text-xs font-semibold truncate"
+                style="color: var(--tavern-text-primary)"
+              >
+                雾港钟楼 · 午夜证词
+              </span>
+            </div>
+            <span
+              class="text-[11px] tabular-nums shrink-0"
+              style="color: var(--tavern-text-muted)"
+            >
+              第 6 / 12 轮
+            </span>
+          </div>
+
+          <div
+            class="rounded-xl px-3.5 py-2.5 text-xs leading-relaxed"
+            style="background: var(--tavern-bg-pill); color: var(--tavern-text-secondary)"
+          >
+            <span class="font-medium" style="color: var(--tavern-accent)">本局小目标：</span>
+            在午夜钟声敲响前，从沉默的守塔人手中拿到真实航海日志。
+          </div>
+
+          <div class="space-y-2.5 text-[13px] leading-[1.68]">
+            <p class="m-0" style="color: var(--tavern-text-primary)">
+              「雨水顺着青铜摆锤滴落，守塔人停下擦拭动作，将一枚发黑的黄铜钥匙推到灯影边缘。」
+            </p>
+            <div class="flex items-center gap-3 text-[11px] tabular-nums">
+              <span class="font-medium" style="color: var(--tavern-positive)">信赖 +12</span>
+              <span style="color: var(--tavern-border-strong)">·</span>
+              <span style="color: var(--tavern-accent)">里程碑解锁：心防松动</span>
+            </div>
+          </div>
+
+          <!-- Parallel Branch Slice Footer -->
+          <div
+            class="pt-3 border-t flex items-center justify-between gap-2 flex-wrap"
+            style="border-color: var(--tavern-border-subtle)"
+          >
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span
+                class="px-2.5 py-1 rounded-full text-[11px] font-medium"
+                style="
+                  background: var(--tavern-accent-soft);
+                  color: var(--tavern-accent);
+                  border: 1px solid var(--tavern-accent-border);
+                "
+              >
+                主线 · 温和试探
+              </span>
+              <span
+                class="px-2.5 py-1 rounded-full text-[11px]"
+                style="
+                  background: var(--tavern-bg-pill);
+                  color: var(--tavern-text-muted);
+                "
+              >
+                分支 · 直接拆穿谎言
+              </span>
+            </div>
+            <span class="text-[11px] tabular-nums" style="color: var(--tavern-text-muted)">
+              2 条平行时间线
+            </span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Zone: Borderless Solid Card + Apple Segmented Slider + Filled Inputs -->
+      <section class="lg:col-span-6 lg:pl-4">
+        <div
+          class="rounded-[20px] p-7 sm:p-8 border max-w-[440px] mx-auto lg:ml-auto lg:mr-0"
+          style="background: var(--tavern-bg-elevated); border-color: var(--tavern-border-subtle)"
+        >
+          <!-- Apple Segmented Slider -->
+          <div
+            class="relative grid grid-cols-2 p-1 rounded-xl mb-7"
+            style="background: var(--tavern-bg-input); border: 1px solid var(--tavern-border-subtle)"
+            role="tablist"
+          >
+            <div
+              class="absolute top-1 bottom-1 w-[calc(50%-4px)] rounded-lg transition-transform duration-200"
+              :style="{
+                transform: activeMode === 'login' ? 'translateX(0)' : 'translateX(100%)',
+                background: 'var(--tavern-bg-hover)',
+                boxShadow: '0 1px 3px rgba(0, 0, 0, 0.2)',
+                transitionTimingFunction: 'var(--tavern-ease)'
+              }"
+              aria-hidden="true"
+            />
             <button
               type="button"
-              class="flex-1 py-2.5 text-sm font-semibold rounded-lg border-0 cursor-pointer transition-all"
-              :style="
-                activeMode === 'login'
-                  ? { background: 'var(--tavern-accent)', color: '#16100a' }
-                  : { background: 'transparent', color: 'var(--tavern-text-secondary)' }
-              "
+              role="tab"
+              :aria-selected="activeMode === 'login'"
+              class="relative z-10 py-2 text-[13.5px] font-semibold border-0 bg-transparent cursor-pointer transition-colors"
+              :style="{
+                color:
+                  activeMode === 'login'
+                    ? 'var(--tavern-text-primary)'
+                    : 'var(--tavern-text-muted)'
+              }"
+              data-testid="auth-tab-login"
               @click="activeMode = 'login'"
             >
-              登录酒馆
+              登录
             </button>
             <button
               type="button"
-              class="flex-1 py-2.5 text-sm font-semibold rounded-lg border-0 cursor-pointer transition-all"
-              :style="
-                activeMode === 'register'
-                  ? { background: 'var(--tavern-accent)', color: '#16100a' }
-                  : { background: 'transparent', color: 'var(--tavern-text-secondary)' }
-              "
+              role="tab"
+              :aria-selected="activeMode === 'register'"
+              class="relative z-10 py-2 text-[13.5px] font-semibold border-0 bg-transparent cursor-pointer transition-colors"
+              :style="{
+                color:
+                  activeMode === 'register'
+                    ? 'var(--tavern-text-primary)'
+                    : 'var(--tavern-text-muted)'
+              }"
+              data-testid="auth-tab-register"
               @click="activeMode = 'register'"
             >
               注册新旅人
@@ -200,7 +322,7 @@ async function handleRegister() {
               <el-input
                 v-model="loginForm.username"
                 size="large"
-                placeholder="请输入用户名"
+                placeholder="输入你的用户名"
                 :prefix-icon="User"
                 autocomplete="username"
               />
@@ -211,7 +333,7 @@ async function handleRegister() {
                 size="large"
                 type="password"
                 show-password
-                placeholder="请输入密码"
+                placeholder="输入登录密码"
                 :prefix-icon="Lock"
                 autocomplete="current-password"
                 @keyup.enter="handleLogin"
@@ -220,7 +342,7 @@ async function handleRegister() {
             <el-button
               type="primary"
               size="large"
-              class="w-full mt-2"
+              class="w-full mt-3"
               :loading="submitting"
               native-type="submit"
             >
@@ -241,7 +363,7 @@ async function handleRegister() {
               <el-input
                 v-model="registerForm.username"
                 size="large"
-                placeholder="3~32 位字母、数字、下划线或连字符"
+                placeholder="3–32 位字母、数字、下划线或连字符"
                 :prefix-icon="User"
                 autocomplete="username"
               />
@@ -280,7 +402,7 @@ async function handleRegister() {
             <el-button
               type="primary"
               size="large"
-              class="w-full mt-2"
+              class="w-full mt-3"
               :loading="submitting"
               native-type="submit"
             >
@@ -288,11 +410,11 @@ async function handleRegister() {
             </el-button>
           </el-form>
         </div>
-      </div>
-    </div>
+      </section>
+    </main>
 
-    <div class="text-center text-xs" style="color: var(--tavern-text-muted)">
-      ChronicleTavern · 编年史酒馆 · 本地安全多用户 AI RPG 平台
-    </div>
+    <footer class="max-w-[1040px] w-full mx-auto text-center text-xs" style="color: var(--tavern-text-muted)">
+      ChronicleTavern · 编年史酒馆
+    </footer>
   </div>
 </template>

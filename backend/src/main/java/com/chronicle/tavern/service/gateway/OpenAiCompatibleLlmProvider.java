@@ -3,7 +3,6 @@ package com.chronicle.tavern.service.gateway;
 import com.chronicle.tavern.common.BusinessException;
 import com.chronicle.tavern.config.TavernProperties;
 import com.chronicle.tavern.dto.RpgTemplatePreset;
-import com.chronicle.tavern.dto.SamplingParams;
 import com.chronicle.tavern.dto.WorkshopPolishContext;
 import com.chronicle.tavern.entity.ModelConfig;
 import com.chronicle.tavern.service.CryptoService;
@@ -47,6 +46,14 @@ public class OpenAiCompatibleLlmProvider {
     public static final String RPG_END_MARKER = RpgStateStreamInterceptor.LEGACY_END_TAG;
     public static final String RPG_XML_START_TAG = RpgStateStreamInterceptor.PRIMARY_START_TAG;
     public static final String RPG_XML_END_TAG = RpgStateStreamInterceptor.PRIMARY_END_TAG;
+
+    public static final double DEFAULT_CHAT_TEMPERATURE = 0.7;
+    public static final double DEFAULT_CHAT_TOP_P = 0.9;
+    public static final int DEFAULT_CHAT_MAX_TOKENS = 2048;
+
+    public static final double DEFAULT_GENERATION_TEMPERATURE = 0.7;
+    public static final double DEFAULT_GENERATION_TOP_P = 0.9;
+    public static final int DEFAULT_GENERATION_MAX_TOKENS = 2048;
 
     private final CryptoService cryptoService;
     private final TavernProperties properties;
@@ -152,13 +159,12 @@ public class OpenAiCompatibleLlmProvider {
 
         String baseUrl = normalizeAndValidateBaseUrl(config.getBaseUrl());
         String apiKey = cryptoService.decrypt(config.getApiKeyCipher());
-        SamplingParams params = parseSamplingParams(config.getSamplingParamsJson());
 
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("model", config.getModelName());
         body.put("messages", toOpenAiMessages(request));
         body.put("stream", true);
-        applySamplingParams(body, params);
+        applyFixedChatSamplingDefaults(body);
 
         String requestJson;
         try {
@@ -274,7 +280,6 @@ public class OpenAiCompatibleLlmProvider {
     public JsonNode generateWorkshopDraft(ModelConfig config, LlmWorkshopRequest request) {
         String baseUrl = normalizeAndValidateBaseUrl(config.getBaseUrl());
         String apiKey = cryptoService.decrypt(config.getApiKeyCipher());
-        SamplingParams params = parseSamplingParams(config.getSamplingParamsJson());
 
         String prompt = request != null && request.prompt() != null ? request.prompt().trim() : "";
         List<String> tags = request != null && request.tags() != null ? request.tags() : List.of();
@@ -298,7 +303,7 @@ public class OpenAiCompatibleLlmProvider {
         body.put("messages", messages);
         body.put("stream", false);
         body.put("response_format", Map.of("type", "json_object"));
-        applySamplingParams(body, params);
+        applyFixedGenerationSamplingDefaults(body);
 
         String requestJson;
         try {
@@ -542,7 +547,6 @@ public class OpenAiCompatibleLlmProvider {
     ) {
         String baseUrl = normalizeAndValidateBaseUrl(config.getBaseUrl());
         String apiKey = cryptoService.decrypt(config.getApiKeyCipher());
-        SamplingParams params = parseSamplingParams(config.getSamplingParamsJson());
 
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("model", config.getModelName());
@@ -551,7 +555,7 @@ public class OpenAiCompatibleLlmProvider {
         if (jsonObjectMode) {
             body.put("response_format", Map.of("type", "json_object"));
         }
-        applySamplingParams(body, params);
+        applyFixedGenerationSamplingDefaults(body);
 
         String requestJson;
         try {
@@ -604,23 +608,16 @@ public class OpenAiCompatibleLlmProvider {
         return result;
     }
 
-    private SamplingParams parseSamplingParams(String json) {
-        if (json == null || json.isBlank()) {
-            return SamplingParams.defaults();
-        }
-        try {
-            return SamplingParams.mergeWithDefaults(objectMapper.readValue(json, SamplingParams.class));
-        } catch (JsonProcessingException ex) {
-            return SamplingParams.defaults();
-        }
+    private void applyFixedChatSamplingDefaults(Map<String, Object> body) {
+        body.put("temperature", DEFAULT_CHAT_TEMPERATURE);
+        body.put("top_p", DEFAULT_CHAT_TOP_P);
+        body.put("max_tokens", DEFAULT_CHAT_MAX_TOKENS);
     }
 
-    private void applySamplingParams(Map<String, Object> body, SamplingParams params) {
-        body.put("temperature", params.getTemperature());
-        body.put("top_p", params.getTopP());
-        body.put("max_tokens", params.getMaxTokens());
-        body.put("frequency_penalty", params.getFrequencyPenalty());
-        body.put("presence_penalty", params.getPresencePenalty());
+    private void applyFixedGenerationSamplingDefaults(Map<String, Object> body) {
+        body.put("temperature", DEFAULT_GENERATION_TEMPERATURE);
+        body.put("top_p", DEFAULT_GENERATION_TOP_P);
+        body.put("max_tokens", DEFAULT_GENERATION_MAX_TOKENS);
     }
 
     private String extractDeltaContent(String jsonPayload) {

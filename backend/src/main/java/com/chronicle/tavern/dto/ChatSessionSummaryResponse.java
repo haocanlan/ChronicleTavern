@@ -12,7 +12,6 @@ public record ChatSessionSummaryResponse(
         String characterAvatarUrl,
         Long userPersonaId,
         String userPersonaName,
-        Long modelConfigId,
         String modelConfigName,
         String modelName,
         Long currentNodeId,

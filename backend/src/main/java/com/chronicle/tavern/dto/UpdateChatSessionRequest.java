@@ -7,8 +7,6 @@ public class UpdateChatSessionRequest {
     @Size(max = 200, message = "会话标题不能超过 200 个字符")
     private String title;
 
-    private Long modelConfigId;
-
     private Long userPersonaId;
 
     private Boolean clearUserPersona;
@@ -19,14 +17,6 @@ public class UpdateChatSessionRequest {
 
     public void setTitle(String title) {
         this.title = title;
-    }
-
-    public Long getModelConfigId() {
-        return modelConfigId;
-    }
-
-    public void setModelConfigId(Long modelConfigId) {
-        this.modelConfigId = modelConfigId;
     }
 
     public Long getUserPersonaId() {

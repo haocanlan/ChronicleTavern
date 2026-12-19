@@ -3,7 +3,7 @@ import { ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Check, MagicStick, RefreshRight } from '@element-plus/icons-vue'
 import { polishWorkshopFieldApi } from '@/api/workshop'
-import type { ModelConfigResponse } from '@/types/model'
+import { useModelSetupStore } from '@/stores/modelSetup'
 import type { WorkshopPolishContext } from '@/types/workshop'
 
 const props = defineProps<{
@@ -11,8 +11,6 @@ const props = defineProps<{
   fieldPath: string
   fieldLabel: string
   currentValue: string
-  modelConfigId: number | null
-  models: ModelConfigResponse[]
   context: WorkshopPolishContext
 }>()
 
@@ -21,8 +19,9 @@ const emit = defineEmits<{
   (e: 'applied', value: string): void
 }>()
 
+const modelSetupStore = useModelSetupStore()
+
 const instruction = ref('')
-const selectedModelId = ref<number | null>(null)
 const loading = ref(false)
 const polishedText = ref('')
 const usedModelLabel = ref('')
@@ -42,7 +41,6 @@ watch(
       instruction.value = ''
       polishedText.value = ''
       usedModelLabel.value = ''
-      selectedModelId.value = props.modelConfigId ?? props.models[0]?.id ?? null
     }
   },
   { immediate: true }
@@ -55,16 +53,23 @@ function applyQuickInstruction(text: string) {
 async function runPolish() {
   loading.value = true
   try {
-    const res = await polishWorkshopFieldApi({
-      modelConfigId: selectedModelId.value,
-      fieldPath: props.fieldPath,
-      fieldLabel: props.fieldLabel,
-      currentValue: props.currentValue || '',
-      instruction: instruction.value.trim() || null,
-      context: props.context
-    })
-    polishedText.value = res.polishedValue
-    usedModelLabel.value = res.usedModelName
+    const guarded = await modelSetupStore.runWithModelGuard(
+      () =>
+        polishWorkshopFieldApi({
+          fieldPath: props.fieldPath,
+          fieldLabel: props.fieldLabel,
+          currentValue: props.currentValue || '',
+          instruction: instruction.value.trim() || null,
+          context: props.context
+        }),
+      {
+        heading: '先配置默认模型再进行 AI 润色',
+        subtitle: '配置并校验通过后将自动继续润色当前字段。'
+      }
+    )
+    if (!guarded.executed || !guarded.result) return
+    polishedText.value = guarded.result.polishedValue
+    usedModelLabel.value = guarded.result.usedModelName
     ElMessage.success(`已完成「${props.fieldLabel}」的 AI 润色`)
   } catch (err) {
     ElMessage.error(err instanceof Error ? err.message : 'AI 润色失败，请稍后重试')
@@ -95,43 +100,27 @@ function handleApply() {
     @update:model-value="(val: boolean) => emit('update:visible', val)"
   >
     <div class="space-y-4 py-1">
-      <!-- Model & Instruction Controls -->
-      <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
-        <div class="md:col-span-5">
-          <div class="text-xs font-semibold mb-1.5" style="color: var(--tavern-text-secondary)">
-            润色模型
-          </div>
-          <el-select v-model="selectedModelId" class="w-full!" placeholder="选择模型">
-            <el-option
-              v-for="m in models"
-              :key="m.id"
-              :label="`${m.name} (${m.modelName})`"
-              :value="m.id"
-            />
-          </el-select>
+      <!-- Instruction Controls (uses global default model automatically) -->
+      <div class="space-y-1.5">
+        <div class="text-xs font-semibold" style="color: var(--tavern-text-secondary)">
+          定向优化要求（可选 · 自动使用当前默认模型）
         </div>
-
-        <div class="md:col-span-7">
-          <div class="text-xs font-semibold mb-1.5" style="color: var(--tavern-text-secondary)">
-            定向优化要求（可选）
-          </div>
-          <div class="flex items-center gap-2">
-            <el-input
-              v-model="instruction"
-              placeholder="例如：语气更傲娇毒舌、增加雨夜环境描写..."
-              clearable
-              @keyup.enter="runPolish"
-            />
-            <el-button
-              type="primary"
-              :icon="MagicStick"
-              :loading="loading"
-              data-testid="polish-run-btn"
-              @click="runPolish"
-            >
-              {{ polishedText ? '重新润色' : '开始润色' }}
-            </el-button>
-          </div>
+        <div class="flex items-center gap-2">
+          <el-input
+            v-model="instruction"
+            placeholder="例如：语气更傲娇毒舌、增加雨夜环境描写..."
+            clearable
+            @keyup.enter="runPolish"
+          />
+          <el-button
+            type="primary"
+            :icon="MagicStick"
+            :loading="loading"
+            data-testid="polish-run-btn"
+            @click="runPolish"
+          >
+            {{ polishedText ? '重新润色' : '开始润色' }}
+          </el-button>
         </div>
       </div>
 

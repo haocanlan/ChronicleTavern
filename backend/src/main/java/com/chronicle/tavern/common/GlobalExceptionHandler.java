@@ -22,7 +22,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResponse<Void>> handleBusinessException(BusinessException ex) {
         HttpStatus status = ex.getStatus();
         return ResponseEntity.status(status)
-                .body(ApiResponse.error(status.value(), ex.getMessage()));
+                .body(ApiResponse.error(status.value(), ex.getMessage(), ex.getErrorCode()));
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

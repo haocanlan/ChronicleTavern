@@ -23,9 +23,11 @@ import {
   listCharactersApi
 } from '@/api/character'
 import { resolveMediaUrl } from '@/api/http'
+import { useModelSetupStore } from '@/stores/modelSetup'
 import type { CharacterCardResponse } from '@/types/character'
 
 const router = useRouter()
+const modelSetupStore = useModelSetupStore()
 const cards = ref<CharacterCardResponse[]>([])
 const loading = ref(false)
 const keyword = ref('')
@@ -196,7 +198,15 @@ async function handleDelete(card: CharacterCardResponse) {
   }
 }
 
-function startChatWithCard(card: CharacterCardResponse) {
+async function startChatWithCard(card: CharacterCardResponse) {
+  const ready = await modelSetupStore.hasConfiguredModel()
+  if (!ready) {
+    const configured = await modelSetupStore.openOnboardingModal({
+      heading: '先配置一个可用模型',
+      subtitle: `配置并校验通过后，将立即为你开启与「${card.name}」的对话。`
+    })
+    if (!configured) return
+  }
   const target = { path: '/chat', query: { characterId: String(card.id) } }
   const href = router.resolve(target).href
   const opened = window.open(href, '_blank', 'noopener,noreferrer')

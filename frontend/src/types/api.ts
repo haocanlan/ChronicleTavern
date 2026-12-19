@@ -1,5 +1,6 @@
 export interface ApiResponse<T> {
   code: number
+  errorCode?: string | null
   message: string
   data: T
 }

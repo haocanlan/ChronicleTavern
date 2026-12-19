@@ -6,6 +6,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 public class ApiResponse<T> {
 
     private int code;
+    private String errorCode;
     private String message;
     private T data;
 
@@ -13,7 +14,12 @@ public class ApiResponse<T> {
     }
 
     public ApiResponse(int code, String message, T data) {
+        this(code, null, message, data);
+    }
+
+    public ApiResponse(int code, String errorCode, String message, T data) {
         this.code = code;
+        this.errorCode = errorCode;
         this.message = message;
         this.data = data;
     }
@@ -31,7 +37,11 @@ public class ApiResponse<T> {
     }
 
     public static ApiResponse<Void> error(int code, String message) {
-        return new ApiResponse<>(code, message, null);
+        return new ApiResponse<>(code, null, message, null);
+    }
+
+    public static ApiResponse<Void> error(int code, String message, String errorCode) {
+        return new ApiResponse<>(code, errorCode, message, null);
     }
 
     public int getCode() {
@@ -40,6 +50,14 @@ public class ApiResponse<T> {
 
     public void setCode(int code) {
         this.code = code;
+    }
+
+    public String getErrorCode() {
+        return errorCode;
+    }
+
+    public void setErrorCode(String errorCode) {
+        this.errorCode = errorCode;
     }
 
     public String getMessage() {

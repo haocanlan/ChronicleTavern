@@ -2,7 +2,6 @@
 import { computed, ref } from 'vue'
 import {
   ChatLineSquare,
-  Cpu,
   Delete,
   Edit,
   Plus,
@@ -16,13 +15,11 @@ import type {
   ChatSessionSummary,
   MatchedWorldbookEntryInfo
 } from '@/types/chat'
-import type { ModelConfigResponse } from '@/types/model'
 import type { WorldbookResponse } from '@/types/worldbook'
 
 const props = defineProps<{
   sessions: ChatSessionSummary[]
   activeDetail: ChatSessionDetail | null
-  models: ModelConfigResponse[]
   personas: Persona[]
   allWorldbooks: WorldbookResponse[]
   lastMatchedEntries: MatchedWorldbookEntryInfo[]
@@ -36,7 +33,6 @@ const emit = defineEmits<{
   (e: 'select-session', sessionId: number): void
   (e: 'rename-session', session: ChatSessionSummary): void
   (e: 'delete-session', session: ChatSessionSummary): void
-  (e: 'change-model', modelConfigId: number): void
   (e: 'change-persona', personaId: number | null): void
   (e: 'mount-worldbook', worldbookId: number): void
   (e: 'unmount-worldbook', worldbookId: number): void
@@ -59,7 +55,6 @@ const matchedEntryIdSet = computed(
   () => new Set(props.lastMatchedEntries.map((m) => m.entryId))
 )
 
-const activeModelId = computed(() => props.activeDetail?.model?.id ?? null)
 const activePersonaId = computed(() => props.activeDetail?.persona?.id ?? null)
 
 function isWbExpanded(wbId: number): boolean {
@@ -144,7 +139,7 @@ function formatShortTime(raw: string | null | undefined): string {
           @click="activeTab = 'context'"
         >
           <el-icon :size="13"><Reading /></el-icon>
-          <span>模型与世界书</span>
+          <span>人设与世界书</span>
         </button>
       </div>
     </div>
@@ -166,7 +161,7 @@ function formatShortTime(raw: string | null | undefined): string {
           还没有正在进行的对话
         </div>
         <p class="text-xs m-0" style="color: var(--tavern-text-muted)">
-          点击上方「开启新对话」，挑选角色卡、玩家人设与模型开启冒险。
+          点击上方「开启新对话」，挑选角色与玩家人设开始冒险。
         </p>
       </div>
 
@@ -274,49 +269,12 @@ function formatShortTime(raw: string | null | undefined): string {
         class="py-10 text-center text-xs"
         style="color: var(--tavern-text-muted)"
       >
-        请先选择或创建一个对话会话，即可在此热切换模型、玩家人设与世界书词条。
+        请先选择或创建一个对话会话，即可在此切换玩家人设与挂载世界书。
       </div>
 
       <template v-else>
-        <!-- Hot-swap Model -->
-        <div class="space-y-1.5">
-          <div class="flex items-center gap-1.5 text-xs font-bold" style="color: var(--tavern-text-primary)">
-            <el-icon :size="14" style="color: var(--tavern-accent-bright)"><Cpu /></el-icon>
-            <span>模型热切换</span>
-          </div>
-          <el-select
-            :model-value="activeModelId"
-            :disabled="updatingSession || streaming"
-            size="small"
-            class="w-full"
-            placeholder="选择模型方案"
-            data-testid="hotswap-model-select"
-            @change="(val: number) => emit('change-model', val)"
-          >
-            <el-option
-              v-for="model in models"
-              :key="model.id"
-              :label="model.name"
-              :value="model.id"
-            >
-              <div class="flex items-center justify-between gap-2 h-full">
-                <span class="truncate text-xs">{{ model.name }}</span>
-                <span
-                  v-if="model.isDefault"
-                  class="inline-flex items-center text-[10px] leading-none px-1.5 py-0.5 rounded tavern-badge-gold shrink-0"
-                >
-                  默认
-                </span>
-              </div>
-            </el-option>
-          </el-select>
-          <p class="text-[11px] m-0" style="color: var(--tavern-text-muted)">
-            当前标识：{{ activeDetail.model?.modelName || '未配置' }}（下轮回复立即生效）
-          </p>
-        </div>
-
         <!-- Hot-swap Persona -->
-        <div class="space-y-1.5 pt-3 border-t" style="border-color: var(--tavern-border-subtle)">
+        <div class="space-y-1.5">
           <div class="flex items-center gap-1.5 text-xs font-bold" style="color: var(--tavern-text-primary)">
             <el-icon :size="14" style="color: var(--tavern-accent-bright)"><User /></el-icon>
             <span>玩家人设热切换</span>

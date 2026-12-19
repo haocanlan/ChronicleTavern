@@ -7,13 +7,11 @@ import { resolveMediaUrl } from '@/api/http'
 import type { Persona } from '@/types/api'
 import type { CharacterCardResponse } from '@/types/character'
 import type { CreateChatSessionPayload } from '@/types/chat'
-import type { ModelConfigResponse } from '@/types/model'
 
 const props = defineProps<{
   visible: boolean
   characters: CharacterCardResponse[]
   personas: Persona[]
-  models: ModelConfigResponse[]
   initialCharacterId?: number | null
   submitting?: boolean
 }>()
@@ -28,12 +26,10 @@ const router = useRouter()
 const form = reactive<{
   characterCardId: number | null
   userPersonaId: number | null
-  modelConfigId: number | null
   title: string
 }>({
   characterCardId: null,
   userPersonaId: null,
-  modelConfigId: null,
   title: ''
 })
 
@@ -62,9 +58,6 @@ watch(
     const defaultPersona = props.personas.find((p) => p.isDefault) ?? null
     form.userPersonaId = defaultPersona?.id ?? null
 
-    const defaultModel = props.models.find((m) => m.isDefault) ?? props.models[0] ?? null
-    form.modelConfigId = defaultModel?.id ?? null
-
     form.title = ''
   },
   { immediate: true }
@@ -79,7 +72,6 @@ function handleSubmit() {
     characterCardId: form.characterCardId,
     userPersonaId: form.userPersonaId,
     useDefaultPersona: form.userPersonaId !== null,
-    modelConfigId: form.modelConfigId,
     title: form.title.trim() || undefined
   }
   emit('submit', payload)
@@ -205,50 +197,22 @@ function goCreateCharacter() {
         </div>
       </div>
 
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <el-form-item label="玩家人设（可在会话中途热切换）">
-          <el-select
-            v-model="form.userPersonaId"
-            clearable
-            placeholder="默认使用账号昵称"
-            class="w-full"
-            data-testid="new-session-persona-select"
-          >
-            <el-option
-              v-for="persona in personas"
-              :key="persona.id"
-              :label="persona.isDefault ? `${persona.name}（默认）` : persona.name"
-              :value="persona.id"
-            />
-          </el-select>
-        </el-form-item>
-
-        <el-form-item label="对话模型（可在会话中途热切换）">
-          <el-select
-            v-model="form.modelConfigId"
-            placeholder="默认模型"
-            class="w-full"
-            data-testid="new-session-model-select"
-          >
-            <el-option
-              v-for="model in models"
-              :key="model.id"
-              :label="model.name"
-              :value="model.id"
-            >
-              <div class="flex items-center justify-between gap-2 h-full">
-                <span class="truncate">{{ model.name }}</span>
-                <span
-                  v-if="model.isDefault"
-                  class="inline-flex items-center text-[10px] leading-none px-1.5 py-0.5 rounded tavern-badge-gold shrink-0"
-                >
-                  默认
-                </span>
-              </div>
-            </el-option>
-          </el-select>
-        </el-form-item>
-      </div>
+      <el-form-item label="玩家人设（可在会话中途热切换）">
+        <el-select
+          v-model="form.userPersonaId"
+          clearable
+          placeholder="默认使用账号昵称"
+          class="w-full"
+          data-testid="new-session-persona-select"
+        >
+          <el-option
+            v-for="persona in personas"
+            :key="persona.id"
+            :label="persona.isDefault ? `${persona.name}（默认）` : persona.name"
+            :value="persona.id"
+          />
+        </el-select>
+      </el-form-item>
 
       <el-form-item label="会话标题（可选，留空自动生成）">
         <el-input

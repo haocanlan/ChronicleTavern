@@ -1,49 +1,56 @@
-export interface SamplingParams {
-  temperature: number
-  topP: number
-  maxTokens: number
-  frequencyPenalty: number
-  presencePenalty: number
+export interface RecommendedModelOption {
+  modelName: string
+  label: string
+  tag: string
 }
 
-export const DEFAULT_SAMPLING_PARAMS: SamplingParams = {
-  temperature: 0.7,
-  topP: 0.9,
-  maxTokens: 2048,
-  frequencyPenalty: 0.0,
-  presencePenalty: 0.0
+export interface ModelProviderPreset {
+  providerKey: string
+  displayName: string
+  description: string
+  baseUrl: string
+  custom: boolean
+  recommendedModels: RecommendedModelOption[]
 }
 
 export interface ModelConfigResponse {
   id: number
   userId: number
+  providerKey: string
+  providerLabel: string
   name: string
   baseUrl: string
   apiKeyMasked: string | null
   hasApiKey: boolean
   modelName: string
-  samplingParams: SamplingParams
   isDefault: boolean
   createdAt: string
   updatedAt: string
 }
 
 export interface CreateModelConfigRequest {
-  name: string
-  baseUrl: string
+  providerKey: string
+  name?: string
+  baseUrl?: string
   apiKey: string
   modelName: string
-  samplingParams?: Partial<SamplingParams>
   isDefault?: boolean
 }
 
 export interface UpdateModelConfigRequest {
-  name: string
-  baseUrl: string
+  providerKey?: string
+  name?: string
+  baseUrl?: string
   apiKey?: string
   modelName: string
-  samplingParams?: Partial<SamplingParams>
   isDefault?: boolean
+}
+
+export interface ProbeModelConfigRequest {
+  providerKey: string
+  baseUrl?: string
+  apiKey: string
+  modelName: string
 }
 
 export type ModelConnectivityErrorType =

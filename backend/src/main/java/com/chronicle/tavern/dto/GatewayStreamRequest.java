@@ -9,8 +9,6 @@ import java.util.Map;
 
 public class GatewayStreamRequest {
 
-    private Long modelConfigId;
-
     @Valid
     private List<LlmChatMessage> messages;
 
@@ -19,14 +17,6 @@ public class GatewayStreamRequest {
     private JsonNode rpgSchema;
 
     private Map<String, Object> rpgState;
-
-    public Long getModelConfigId() {
-        return modelConfigId;
-    }
-
-    public void setModelConfigId(Long modelConfigId) {
-        this.modelConfigId = modelConfigId;
-    }
 
     public List<LlmChatMessage> getMessages() {
         return messages;

@@ -25,8 +25,7 @@ const routes: RouteRecordRaw[] = [
         name: 'characters',
         component: CharactersView,
         meta: {
-          title: '我的角色库',
-          subtitle: '管理原创角色卡、情绪差分立绘、RPG 属性规则与 SillyTavern V2 双向导入导出'
+          title: '我的剧本'
         }
       },
       {
@@ -34,8 +33,7 @@ const routes: RouteRecordRaw[] = [
         name: 'worldbooks',
         component: WorldbooksView,
         meta: {
-          title: '世界书管理',
-          subtitle: '模块化维护常驻世界总纲与关键词动态触发词条，按优先级注入剧情上下文',
+          title: '世界观',
           fixedViewport: true
         }
       },
@@ -44,8 +42,7 @@ const routes: RouteRecordRaw[] = [
         name: 'workshop',
         component: WorkshopView,
         meta: {
-          title: '灵感工坊',
-          subtitle: '输入题材标签与一句脑洞，一键联合生成角色卡、RPG 规则与世界书草稿并支持单字段 AI 润色'
+          title: '灵感工坊'
         }
       },
       {
@@ -53,8 +50,7 @@ const routes: RouteRecordRaw[] = [
         name: 'settings',
         component: SettingsView,
         meta: {
-          title: '模型与人设设置',
-          subtitle: '管理玩家人设身份、个人创作者资料以及 OpenAI 兼容模型方案'
+          title: '设置'
         }
       },
       {
@@ -62,8 +58,7 @@ const routes: RouteRecordRaw[] = [
         name: 'chat',
         component: ChatWorkbenchView,
         meta: {
-          title: '对话工作台',
-          subtitle: '三栏沉浸式流式对话、模型/人设热切换、动态世界书词条与上下文滑动窗口编排',
+          title: '对话剧场',
           fullBleed: true,
           hideSidebar: true
         }

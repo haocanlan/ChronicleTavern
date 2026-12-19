@@ -458,24 +458,24 @@ class WorkshopIntegrationTest extends AbstractIntegrationTest {
         Long aliceModelId = objectMapper.readTree(aliceModelRes.getResponse().getContentAsString(StandardCharsets.UTF_8))
                 .path("data").path("id").asLong();
 
-        // Bob cannot use Alice's modelConfigId in /api/workshop/generate or /api/workshop/polish
+        // Bob has no configured model and always resolves his own global default (never Alice's)
         mockMvc.perform(post("/api/workshop/generate")
                         .header("Authorization", bob.bearerHeader())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
-                                "modelConfigId", aliceModelId,
                                 "idea", "越权调用"
                         ))))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("MODEL_NOT_CONFIGURED"));
 
         mockMvc.perform(post("/api/workshop/polish")
                         .header("Authorization", bob.bearerHeader())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
-                                "modelConfigId", aliceModelId,
                                 "fieldPath", "characterCard.firstMessage",
                                 "currentValue", "你好"
                         ))))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("MODEL_NOT_CONFIGURED"));
     }
 }

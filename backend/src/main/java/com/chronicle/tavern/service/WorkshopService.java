@@ -46,7 +46,7 @@ public class WorkshopService {
             throw BusinessException.badRequest("请输入一句话脑洞或核心创意");
         }
 
-        ModelConfig config = modelConfigService.resolveOwnedOrDefault(request.getModelConfigId(), currentUserId);
+        ModelConfig config = modelConfigService.requireDefaultOrFallback(currentUserId);
         String idea = request.getIdea().trim();
         List<String> tags = normalizeStringList(request.getTags());
         List<String> personalityKeywords = normalizeStringList(request.getPersonalityKeywords());
@@ -95,7 +95,7 @@ public class WorkshopService {
             throw BusinessException.badRequest("待润色字段标识不能为空");
         }
 
-        ModelConfig config = modelConfigService.resolveOwnedOrDefault(request.getModelConfigId(), currentUserId);
+        ModelConfig config = modelConfigService.requireDefaultOrFallback(currentUserId);
         String fieldPath = request.getFieldPath().trim();
         String fieldLabel = normalizeNullableText(request.getFieldLabel());
         String originalValue = request.getCurrentValue() != null ? request.getCurrentValue() : "";

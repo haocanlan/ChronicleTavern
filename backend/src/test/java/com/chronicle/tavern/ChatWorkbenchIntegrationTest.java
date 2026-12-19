@@ -62,14 +62,13 @@ class ChatWorkbenchIntegrationTest extends AbstractIntegrationTest {
                 defaultWbId
         );
 
-        // 1. Create session with character + persona1 + modelA
+        // 1. Create session with character + persona1 (automatically resolves global default model A)
         MvcResult createRes = mockMvc.perform(post("/api/chat/sessions")
                         .header("Authorization", alice.bearerHeader())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "characterCardId", characterId,
-                                "userPersonaId", persona1Id,
-                                "modelConfigId", modelAId
+                                "userPersonaId", persona1Id
                         ))))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.character.name").value("薇拉"))
@@ -113,13 +112,18 @@ class ChatWorkbenchIntegrationTest extends AbstractIntegrationTest {
         String turn1System = turn1ReqBody.path("messages").get(0).path("content").asText();
         assertThat(turn1System).contains("旅人凯尔").contains("来自北境的流浪剑士").contains("在琥珀酒馆内禁止拔剑");
 
-        // 3. Hot-swap to Model B + Persona 2 + rename title mid-session
+        // 3. Switch global default model to Model B + hot-swap Persona 2 + rename title mid-session
+        mockMvc.perform(patch("/api/models/{id}/default", modelBId)
+                        .header("Authorization", alice.bearerHeader()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value(modelBId))
+                .andExpect(jsonPath("$.data.isDefault").value(true));
+
         mockMvc.perform(patch("/api/chat/sessions/{id}", sessionId)
                         .header("Authorization", alice.bearerHeader())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "title", "暗影密谈篇",
-                                "modelConfigId", modelBId,
                                 "userPersonaId", persona2Id
                         ))))
                 .andExpect(status().isOk())
@@ -127,7 +131,7 @@ class ChatWorkbenchIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.data.model.id").value(modelBId))
                 .andExpect(jsonPath("$.data.persona.id").value(persona2Id));
 
-        // 4. Turn 2 immediately uses Model B and Persona 2
+        // 4. Turn 2 immediately uses global default Model B and Persona 2 (plus fixed server sampling defaults)
         wm.resetRequests();
         wm.stubFor(WireMock.post(WireMock.urlEqualTo("/v1/chat/completions"))
                 .withRequestBody(WireMock.matchingJsonPath("$.model", WireMock.equalTo("model-beta")))
@@ -143,16 +147,46 @@ class ChatWorkbenchIntegrationTest extends AbstractIntegrationTest {
         assertThat(requestsAfterTurn2).hasSize(1);
         JsonNode turn2ReqBody = objectMapper.readTree(requestsAfterTurn2.get(0).getBodyAsString());
         assertThat(turn2ReqBody.path("model").asText()).isEqualTo("model-beta");
+        assertThat(turn2ReqBody.path("temperature").asDouble()).isEqualTo(0.7);
+        assertThat(turn2ReqBody.path("top_p").asDouble()).isEqualTo(0.9);
+        assertThat(turn2ReqBody.path("max_tokens").asInt()).isEqualTo(2048);
         String turn2System = turn2ReqBody.path("messages").get(0).path("content").asText();
         assertThat(turn2System).contains("密探希尔").contains("王都暗影司的情报官");
         assertThat(turn2System).doesNotContain("旅人凯尔");
 
-        // Verify persisted message chain has 5 nodes (root + user1 + asst1 + user2 + asst2)
+        // 4b. Verify fallback when no model is marked default in DB (falls back to first available config)
+        jdbcTemplate.update("UPDATE model_config SET is_default = 0 WHERE user_id = ?", alice.userId());
+        wm.resetRequests();
+        List<SseEventRecord> fallbackTurnEvents = performChatStream(alice, sessionId, Map.of("content", "回退默认测试"));
+        assertThat(collectProse(fallbackTurnEvents)).contains("北境的剑士");
+        List<LoggedRequest> fallbackRequests = wm.findAll(WireMock.postRequestedFor(WireMock.urlEqualTo("/v1/chat/completions")));
+        assertThat(fallbackRequests).hasSize(1);
+        assertThat(objectMapper.readTree(fallbackRequests.get(0).getBodyAsString()).path("model").asText()).isEqualTo("model-alpha");
+
+        // Restore default to modelB and verify persisted message chain (root + 3 turns = 7 nodes)
+        mockMvc.perform(patch("/api/models/{id}/default", modelBId)
+                        .header("Authorization", alice.bearerHeader()))
+                .andExpect(status().isOk());
+
         mockMvc.perform(get("/api/chat/sessions/{id}", sessionId)
                         .header("Authorization", alice.bearerHeader()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.messages.length()").value(5))
-                .andExpect(jsonPath("$.data.messages[4].modelName").value("model-beta"));
+                .andExpect(jsonPath("$.data.messages.length()").value(7))
+                .andExpect(jsonPath("$.data.messages[4].modelName").value("model-beta"))
+                .andExpect(jsonPath("$.data.messages[6].modelName").value("model-alpha"));
+
+        // 4c. Deleting all models causes next message send to return 400 + MODEL_NOT_CONFIGURED
+        mockMvc.perform(delete("/api/models/{id}", modelAId).header("Authorization", alice.bearerHeader()))
+                .andExpect(status().isOk());
+        mockMvc.perform(delete("/api/models/{id}", modelBId).header("Authorization", alice.bearerHeader()))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/chat/sessions/{id}/messages/stream", sessionId)
+                        .header("Authorization", alice.bearerHeader())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("content", "删完模型后发消息"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("MODEL_NOT_CONFIGURED"));
 
         // 5. Cross-user ownership checks: Bob cannot access or manipulate Alice's session
         mockMvc.perform(get("/api/chat/sessions/{id}", sessionId)
@@ -395,21 +429,20 @@ class ChatWorkbenchIntegrationTest extends AbstractIntegrationTest {
                 null
         );
 
-        // Creating a session before configuring any model succeeds and renders opening greeting
-        Long sessionId = createSession(user, characterId, null, null);
-
-        // Sending a message without any configured model returns 400
-        mockMvc.perform(post("/api/chat/sessions/{id}/messages/stream", sessionId)
+        // Creating a session without any configured model returns 400 + MODEL_NOT_CONFIGURED
+        mockMvc.perform(post("/api/chat/sessions")
                         .header("Authorization", user.bearerHeader())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
-                                "content", "你好，艾琳"
+                                "characterCardId", characterId
                         ))))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("MODEL_NOT_CONFIGURED"));
 
-        // Once the user adds a model (automatically default), streaming works seamlessly
+        // Once the user adds a model (automatically default), creating session & streaming work seamlessly
         WireMockServer wm = startWireMock();
         createWireMockModel(user, "默认测试模型", wm.baseUrl() + "/v1", "sk-default-chat-123456", "deepseek-chat");
+        Long sessionId = createSession(user, characterId, null, null);
         wm.stubFor(WireMock.post(WireMock.urlEqualTo("/v1/chat/completions"))
                 .willReturn(WireMock.aResponse()
                         .withStatus(200)

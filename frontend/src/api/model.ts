@@ -4,8 +4,14 @@ import type {
   CreateModelConfigRequest,
   ModelConfigResponse,
   ModelConnectivityResponse,
+  ModelProviderPreset,
+  ProbeModelConfigRequest,
   UpdateModelConfigRequest
 } from '@/types/model'
+
+export function listModelPresetsApi(): Promise<ModelProviderPreset[]> {
+  return unwrap(http.get<ApiResponse<ModelProviderPreset[]>>('/models/presets'))
+}
 
 export function listModelsApi(): Promise<ModelConfigResponse[]> {
   return unwrap(http.get<ApiResponse<ModelConfigResponse[]>>('/models'))
@@ -36,4 +42,10 @@ export function deleteModelApi(id: number): Promise<void> {
 
 export function testModelConnectivityApi(id: number): Promise<ModelConnectivityResponse> {
   return unwrap(http.post<ApiResponse<ModelConnectivityResponse>>(`/models/${id}/test`))
+}
+
+export function probeModelDraftApi(
+  payload: ProbeModelConfigRequest
+): Promise<ModelConnectivityResponse> {
+  return unwrap(http.post<ApiResponse<ModelConnectivityResponse>>('/models/probe', payload))
 }

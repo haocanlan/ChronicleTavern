@@ -4,6 +4,8 @@ import com.chronicle.tavern.common.ApiResponse;
 import com.chronicle.tavern.dto.CreateModelConfigRequest;
 import com.chronicle.tavern.dto.ModelConfigResponse;
 import com.chronicle.tavern.dto.ModelConnectivityResponse;
+import com.chronicle.tavern.dto.ModelProviderPreset;
+import com.chronicle.tavern.dto.ProbeModelConfigRequest;
 import com.chronicle.tavern.dto.UpdateModelConfigRequest;
 import com.chronicle.tavern.security.CurrentUserContext;
 import com.chronicle.tavern.service.ModelConfigService;
@@ -23,6 +25,12 @@ public class ModelConfigController {
         this.modelConfigService = modelConfigService;
     }
 
+    @GetMapping("/presets")
+    public ApiResponse<List<ModelProviderPreset>> presets() {
+        CurrentUserContext.requireUserId();
+        return ApiResponse.ok(modelConfigService.listPresets());
+    }
+
     @GetMapping
     public ApiResponse<List<ModelConfigResponse>> list() {
         Long userId = CurrentUserContext.requireUserId();
@@ -40,6 +48,12 @@ public class ModelConfigController {
     public ApiResponse<ModelConfigResponse> create(@Valid @RequestBody CreateModelConfigRequest request) {
         Long userId = CurrentUserContext.requireUserId();
         return ApiResponse.ok("模型配置已创建", modelConfigService.create(userId, request));
+    }
+
+    @PostMapping("/probe")
+    public ApiResponse<ModelConnectivityResponse> probeDraft(@Valid @RequestBody ProbeModelConfigRequest request) {
+        CurrentUserContext.requireUserId();
+        return ApiResponse.ok(modelConfigService.probeDraft(request));
     }
 
     @PutMapping("/{id}")

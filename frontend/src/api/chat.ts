@@ -1,4 +1,4 @@
-import { http, TOKEN_STORAGE_KEY, unwrap } from './http'
+import { http, TavernApiError, TOKEN_STORAGE_KEY, unwrap } from './http'
 import type { ApiResponse } from '@/types/api'
 import type {
   ChatMessageNode,
@@ -205,15 +205,19 @@ export async function downloadExportMarkdownApi(
 
   if (!response.ok) {
     let message = `导出 Markdown 战报失败（HTTP ${response.status}）`
+    let errorCode: string | null = null
     try {
       const errBody = (await response.json()) as Partial<ApiResponse<unknown>>
       if (errBody?.message) {
         message = errBody.message
       }
+      if (errBody?.errorCode) {
+        errorCode = errBody.errorCode
+      }
     } catch {
       // ignore non-JSON body
     }
-    throw new Error(message)
+    throw new TavernApiError(message, response.status, errorCode)
   }
 
   const blob = await response.blob()
@@ -272,10 +276,14 @@ async function consumeChatSseStream(
 
   if (!response.ok) {
     let message = `请求失败（HTTP ${response.status}）`
+    let errorCode: string | null = null
     try {
       const errBody = (await response.json()) as Partial<ApiResponse<unknown>>
       if (errBody?.message) {
         message = errBody.message
+      }
+      if (errBody?.errorCode) {
+        errorCode = errBody.errorCode
       }
     } catch {
       // ignore non-JSON body
@@ -287,7 +295,7 @@ async function consumeChatSseStream(
         window.location.href = `/login?redirect=${redirect}`
       }
     }
-    throw new Error(message)
+    throw new TavernApiError(message, response.status, errorCode)
   }
 
   if (!response.body) {

@@ -2,16 +2,7 @@
 import { onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
-import {
-  Plus,
-  Edit,
-  Delete,
-  Star,
-  StarFilled,
-  User,
-  Cpu,
-  Avatar
-} from '@element-plus/icons-vue'
+import { Avatar, Delete, Edit, Plus, Star } from '@element-plus/icons-vue'
 import AvatarUploader from '@/components/AvatarUploader.vue'
 import ModelConfigPanel from '@/components/ModelConfigPanel.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -29,8 +20,8 @@ const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
 
-type SettingsTab = 'personas' | 'profile' | 'models'
-const activeTab = ref<SettingsTab>('personas')
+type SettingsTab = 'models' | 'personas' | 'profile'
+const activeTab = ref<SettingsTab>('models')
 
 function syncTabFromQuery() {
   const q = route.query.tab
@@ -206,246 +197,258 @@ async function handleDeletePersona(item: Persona) {
 }
 
 onMounted(() => {
-  fetchPersonas()
+  void fetchPersonas()
 })
 </script>
 
 <template>
-  <div class="space-y-6">
-    <!-- Segmented Tab Header -->
-    <div class="tavern-glass rounded-2xl p-2 inline-flex flex-wrap gap-1.5">
-      <button
-        type="button"
-        class="px-4 py-2.5 rounded-xl text-sm font-semibold border-0 cursor-pointer flex items-center gap-2 transition-all"
-        :style="
-          activeTab === 'personas'
-            ? { background: 'var(--tavern-accent)', color: '#16100a' }
-            : { background: 'transparent', color: 'var(--tavern-text-secondary)' }
-        "
-        @click="switchTab('personas')"
+  <div class="max-w-[760px] mx-auto space-y-7 pb-10">
+    <!-- Page Header + Apple Segmented Control -->
+    <header class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <h1
+        class="text-[28px] font-semibold tracking-[-0.025em] m-0"
+        style="color: var(--tavern-text-primary)"
       >
-        <el-icon><Avatar /></el-icon>
-        玩家人设 ({{ personas.length }})
-      </button>
+        设置
+      </h1>
 
-      <button
-        type="button"
-        class="px-4 py-2.5 rounded-xl text-sm font-semibold border-0 cursor-pointer flex items-center gap-2 transition-all"
-        :style="
-          activeTab === 'profile'
-            ? { background: 'var(--tavern-accent)', color: '#16100a' }
-            : { background: 'transparent', color: 'var(--tavern-text-secondary)' }
-        "
-        @click="switchTab('profile')"
-      >
-        <el-icon><User /></el-icon>
-        个人资料
-      </button>
+      <div class="apple-segmented self-start" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="activeTab === 'models'"
+          class="apple-segmented-btn"
+          :class="{ 'is-active': activeTab === 'models' }"
+          data-testid="settings-tab-models"
+          @click="switchTab('models')"
+        >
+          模型配置
+        </button>
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="activeTab === 'personas'"
+          class="apple-segmented-btn"
+          :class="{ 'is-active': activeTab === 'personas' }"
+          data-testid="settings-tab-personas"
+          @click="switchTab('personas')"
+        >
+          玩家人设
+        </button>
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="activeTab === 'profile'"
+          class="apple-segmented-btn"
+          :class="{ 'is-active': activeTab === 'profile' }"
+          data-testid="settings-tab-profile"
+          @click="switchTab('profile')"
+        >
+          个人资料
+        </button>
+      </div>
+    </header>
 
-      <button
-        type="button"
-        class="px-4 py-2.5 rounded-xl text-sm font-semibold border-0 cursor-pointer flex items-center gap-2 transition-all"
-        :style="
-          activeTab === 'models'
-            ? { background: 'var(--tavern-accent)', color: '#16100a' }
-            : { background: 'transparent', color: 'var(--tavern-text-secondary)' }
-        "
-        @click="switchTab('models')"
-      >
-        <el-icon><Cpu /></el-icon>
-        模型配置
-      </button>
-    </div>
+    <!-- TAB 1: Model Configurations -->
+    <section v-if="activeTab === 'models'">
+      <ModelConfigPanel />
+    </section>
 
-    <!-- TAB 1: Player Personas CRUD -->
-    <section v-if="activeTab === 'personas'" class="space-y-5">
-      <div class="tavern-glass rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 class="text-lg font-bold m-0" style="color: var(--tavern-text-primary)">
-            我的玩家人设库
+    <!-- TAB 2: Player Personas (macOS Grouped Inset List) -->
+    <section v-else-if="activeTab === 'personas'" class="space-y-4">
+      <div class="flex items-end justify-between gap-4 px-1">
+        <div class="space-y-1">
+          <h2 class="text-[15px] font-semibold m-0" style="color: var(--tavern-text-primary)">
+            玩家人设
           </h2>
-          <p class="text-sm m-0 mt-1" style="color: var(--tavern-text-secondary)">
-            为不同题材的世界准备专属扮演身份。开启新对话时将自动带入你指定的「默认人设」。
+          <p class="text-xs m-0" style="color: var(--tavern-text-muted)">
+            为不同剧本准备专属扮演身份，开启新对话时自动带入默认人设。
           </p>
         </div>
         <el-button type="primary" :icon="Plus" @click="openCreatePersona">
-          新建玩家人设
+          新建人设
         </el-button>
       </div>
 
-      <!-- Loading -->
-      <div v-if="personasLoading" class="tavern-glass rounded-2xl p-10 text-center" style="color: var(--tavern-text-secondary)">
-        正在读取旅人档案...
+      <div
+        v-if="personasLoading"
+        class="apple-inset-group px-6 py-10 text-center text-sm"
+        style="color: var(--tavern-text-secondary)"
+      >
+        正在读取玩家人设...
       </div>
 
-      <!-- Empty State -->
       <div
         v-else-if="personas.length === 0"
-        class="tavern-glass rounded-2xl p-12 text-center space-y-4"
+        class="apple-inset-group px-6 py-12 text-center space-y-4"
       >
         <div
-          class="w-16 h-16 mx-auto rounded-2xl flex items-center justify-center tavern-badge-gold"
+          class="w-12 h-12 mx-auto rounded-2xl flex items-center justify-center"
+          style="background: var(--tavern-accent-soft); color: var(--tavern-accent)"
         >
-          <el-icon :size="30"><Avatar /></el-icon>
+          <el-icon :size="22"><Avatar /></el-icon>
         </div>
-        <div>
-          <h3 class="text-base font-semibold m-0" style="color: var(--tavern-text-primary)">
-            还没有创建任何玩家人设
+        <div class="space-y-1">
+          <h3 class="text-[15px] font-semibold m-0" style="color: var(--tavern-text-primary)">
+            还没有玩家人设
           </h3>
-          <p class="text-sm m-0 mt-1.5" style="color: var(--tavern-text-secondary)">
-            例如「流浪吟游诗人」「赛博夜行侦探」或「星际考古学者」，让 AI 角色始终基于你的扮演身份互动。
+          <p class="text-xs m-0 max-w-md mx-auto leading-relaxed" style="color: var(--tavern-text-secondary)">
+            例如「流浪吟游诗人」「霓虹夜行侦探」，让 AI 角色始终基于你的身份背景与你互动。
           </p>
         </div>
         <el-button type="primary" :icon="Plus" @click="openCreatePersona">
-          创建第一个玩家人设
+          创建第一个人设
         </el-button>
       </div>
 
-      <!-- Persona Card Grid -->
-      <div v-else class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
-        <article
+      <div v-else class="apple-inset-group">
+        <div
           v-for="item in personas"
           :key="item.id"
-          class="tavern-glass rounded-2xl p-5 flex flex-col justify-between gap-4 tavern-card-hover"
-          :class="item.isDefault ? 'tavern-amber-glow' : ''"
+          class="apple-inset-row px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
         >
-          <div class="space-y-3">
-            <div class="flex items-start gap-3.5">
-              <div
-                class="w-14 h-14 rounded-2xl overflow-hidden shrink-0 flex items-center justify-center border"
-                style="border-color: var(--tavern-border); background: var(--tavern-accent-soft)"
-              >
-                <img
-                  v-if="item.avatarUrl"
-                  :src="resolveMediaUrl(item.avatarUrl)"
-                  :alt="item.name"
-                  class="w-full h-full object-cover"
-                />
-                <span v-else class="text-xl font-bold" style="color: var(--tavern-accent-bright)">
-                  {{ item.name.slice(0, 1).toUpperCase() }}
-                </span>
-              </div>
-
-              <div class="min-w-0 flex-1">
-                <div class="flex items-center gap-2 flex-wrap">
-                  <h3 class="text-base font-bold m-0 truncate" style="color: var(--tavern-text-primary)">
-                    {{ item.name }}
-                  </h3>
-                  <span
-                    v-if="item.isDefault"
-                    class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold tavern-badge-gold"
-                  >
-                    <el-icon :size="12"><StarFilled /></el-icon>
-                    默认人设
-                  </span>
-                </div>
-                <p class="text-xs m-0 mt-1" style="color: var(--tavern-text-muted)">
-                  创建于 {{ item.createdAt }}
-                </p>
-              </div>
+          <div class="flex items-start gap-3.5 min-w-0 flex-1">
+            <div
+              class="w-10 h-10 rounded-full overflow-hidden shrink-0 flex items-center justify-center text-sm font-semibold border"
+              style="
+                border-color: var(--tavern-border);
+                background: var(--tavern-bg-pill);
+                color: var(--tavern-accent);
+              "
+            >
+              <img
+                v-if="item.avatarUrl"
+                :src="resolveMediaUrl(item.avatarUrl)"
+                :alt="item.name"
+                class="w-full h-full object-cover"
+              />
+              <span v-else>{{ item.name.slice(0, 1).toUpperCase() }}</span>
             </div>
 
-            <p
-              class="text-sm leading-relaxed m-0 whitespace-pre-wrap line-clamp-4 min-h-14"
-              style="color: var(--tavern-text-secondary)"
-            >
-              {{ item.description || '尚未填写身份简介，点击编辑补充你的背景故事与性格特征。' }}
-            </p>
+            <div class="min-w-0 flex-1 space-y-0.5">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span
+                  class="text-[14px] font-semibold truncate"
+                  style="color: var(--tavern-text-primary)"
+                >
+                  {{ item.name }}
+                </span>
+                <span
+                  v-if="item.isDefault"
+                  class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium"
+                  style="background: var(--tavern-accent-soft); color: var(--tavern-accent)"
+                >
+                  <span class="w-1.5 h-1.5 rounded-full" style="background: var(--tavern-accent)" />
+                  默认人设
+                </span>
+              </div>
+              <p
+                class="text-xs m-0 line-clamp-2 leading-relaxed"
+                style="color: var(--tavern-text-secondary)"
+              >
+                {{ item.description || '尚未填写身份简介' }}
+              </p>
+            </div>
           </div>
 
-          <div
-            class="pt-3.5 border-t flex items-center justify-between gap-2"
-            style="border-color: var(--tavern-border-subtle)"
-          >
+          <div class="flex items-center gap-1.5 shrink-0">
             <el-button
               v-if="!item.isDefault"
               size="small"
-              plain
               :icon="Star"
               @click="handleSetDefault(item)"
             >
               设为默认
             </el-button>
-            <span v-else class="text-xs font-medium" style="color: var(--tavern-accent-bright)">
-              当前默认扮演身份
-            </span>
-
-            <div class="flex items-center gap-1.5">
-              <el-button size="small" plain :icon="Edit" @click="openEditPersona(item)">
-                编辑
-              </el-button>
-              <el-button size="small" plain type="danger" :icon="Delete" @click="handleDeletePersona(item)">
-                删除
-              </el-button>
-            </div>
+            <el-button size="small" :icon="Edit" @click="openEditPersona(item)">
+              编辑
+            </el-button>
+            <el-button
+              size="small"
+              plain
+              type="danger"
+              :icon="Delete"
+              @click="handleDeletePersona(item)"
+            />
           </div>
-        </article>
+        </div>
       </div>
     </section>
 
-    <!-- TAB 2: User Profile -->
-    <section v-else-if="activeTab === 'profile'" class="max-w-2xl">
-      <div class="tavern-glass rounded-2xl p-6 sm:p-8 space-y-6">
-        <div>
-          <h2 class="text-lg font-bold m-0" style="color: var(--tavern-text-primary)">
-            个人创作者资料
-          </h2>
-          <p class="text-sm m-0 mt-1" style="color: var(--tavern-text-secondary)">
-            你的昵称与头像将显示在酒馆主栏与个人创作者资料中。
-          </p>
-        </div>
+    <!-- TAB 3: User Profile (macOS Grouped Inset List) -->
+    <section v-else class="space-y-4">
+      <div class="px-1 space-y-1">
+        <h2 class="text-[15px] font-semibold m-0" style="color: var(--tavern-text-primary)">
+          个人资料
+        </h2>
+        <p class="text-xs m-0" style="color: var(--tavern-text-muted)">
+          管理你的酒馆展示头像与创作者昵称。
+        </p>
+      </div>
 
-        <el-form
-          ref="profileFormRef"
-          :model="profileForm"
-          :rules="profileRules"
-          label-position="top"
-          @submit.prevent="saveProfile"
-        >
-          <el-form-item label="个人头像">
+      <el-form
+        ref="profileFormRef"
+        :model="profileForm"
+        :rules="profileRules"
+        label-position="top"
+        @submit.prevent="saveProfile"
+      >
+        <div class="apple-inset-group">
+          <div class="apple-inset-row px-5 py-5">
+            <div class="text-xs font-medium mb-3" style="color: var(--tavern-text-secondary)">
+              个人头像
+            </div>
             <AvatarUploader
               v-model="profileForm.avatarUrl"
-              label="上传新头像"
+              label="更换头像"
               :fallback-text="profileForm.nickname || authStore.user?.username || '旅'"
-              :size="96"
+              :size="76"
             />
-          </el-form-item>
-
-          <el-form-item label="登录账号">
-            <el-input :model-value="authStore.user?.username || ''" disabled />
-          </el-form-item>
-
-          <el-form-item label="展示昵称" prop="nickname">
-            <el-input
-              v-model="profileForm.nickname"
-              maxlength="64"
-              show-word-limit
-              placeholder="请输入你的酒馆昵称"
-            />
-          </el-form-item>
-
-          <div class="pt-2 flex items-center justify-between gap-4">
-            <span class="text-xs" style="color: var(--tavern-text-muted)">
-              注册时间：{{ formatDateOnly(authStore.user?.createdAt) }}
-            </span>
-            <el-button type="primary" :loading="profileSaving" native-type="submit">
-              保存个人资料
-            </el-button>
           </div>
-        </el-form>
-      </div>
-    </section>
 
-    <!-- TAB 3: Model Config Management (Issue #3) -->
-    <section v-else>
-      <ModelConfigPanel />
+          <div class="apple-inset-row px-5 py-4 flex items-center justify-between gap-4">
+            <span class="text-xs font-medium" style="color: var(--tavern-text-secondary)">
+              登录账号
+            </span>
+            <span class="text-sm font-medium" style="color: var(--tavern-text-primary)">
+              @{{ authStore.user?.username || '' }}
+            </span>
+          </div>
+
+          <div class="apple-inset-row px-5 py-4">
+            <el-form-item label="展示昵称" prop="nickname" class="mb-0!">
+              <el-input
+                v-model="profileForm.nickname"
+                maxlength="64"
+                show-word-limit
+                placeholder="请输入你的酒馆昵称"
+              />
+            </el-form-item>
+          </div>
+
+          <div class="apple-inset-row px-5 py-4 flex items-center justify-between gap-4">
+            <span class="text-xs font-medium" style="color: var(--tavern-text-secondary)">
+              加入日期
+            </span>
+            <span class="text-xs tabular-nums" style="color: var(--tavern-text-muted)">
+              {{ formatDateOnly(authStore.user?.createdAt) }}
+            </span>
+          </div>
+        </div>
+
+        <div class="pt-4 flex justify-end">
+          <el-button type="primary" :loading="profileSaving" native-type="submit">
+            保存个人资料
+          </el-button>
+        </div>
+      </el-form>
     </section>
 
     <!-- Create / Edit Persona Modal -->
     <el-dialog
       v-model="dialogVisible"
       :title="editingPersonaId === null ? '新建玩家人设' : '编辑玩家人设'"
-      width="540px"
+      width="500px"
       destroy-on-close
     >
       <el-form
@@ -459,7 +462,7 @@ onMounted(() => {
             v-model="personaForm.avatarUrl"
             label="上传人设头像"
             :fallback-text="personaForm.name || '人'"
-            :size="80"
+            :size="72"
           />
         </el-form-item>
 
@@ -483,11 +486,8 @@ onMounted(() => {
           />
         </el-form-item>
 
-        <el-form-item>
-          <el-switch
-            v-model="personaForm.isDefault"
-            active-text="设为默认玩家人设"
-          />
+        <el-form-item class="mb-0">
+          <el-switch v-model="personaForm.isDefault" active-text="设为默认玩家人设" />
         </el-form-item>
       </el-form>
 

@@ -5,8 +5,6 @@ import jakarta.validation.constraints.Size;
 
 public class WorkshopPolishRequest {
 
-    private Long modelConfigId;
-
     @NotBlank(message = "待润色字段标识不能为空")
     @Size(max = 128, message = "字段标识长度不能超过 128 个字符")
     private String fieldPath;
@@ -21,14 +19,6 @@ public class WorkshopPolishRequest {
     private String instruction;
 
     private WorkshopPolishContext context;
-
-    public Long getModelConfigId() {
-        return modelConfigId;
-    }
-
-    public void setModelConfigId(Long modelConfigId) {
-        this.modelConfigId = modelConfigId;
-    }
 
     public String getFieldPath() {
         return fieldPath;

@@ -7,8 +7,6 @@ import java.util.List;
 
 public class WorkshopGenerateRequest {
 
-    private Long modelConfigId;
-
     @NotBlank(message = "请输入一句话脑洞或核心创意")
     @Size(max = 2000, message = "核心脑洞长度不能超过 2000 个字符")
     private String idea;
@@ -22,14 +20,6 @@ public class WorkshopGenerateRequest {
 
     @Size(max = 500, message = "文风偏好长度不能超过 500 个字符")
     private String styleHint;
-
-    public Long getModelConfigId() {
-        return modelConfigId;
-    }
-
-    public void setModelConfigId(Long modelConfigId) {
-        this.modelConfigId = modelConfigId;
-    }
 
     public String getIdea() {
         return idea;

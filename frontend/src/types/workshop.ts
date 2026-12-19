@@ -4,7 +4,6 @@ import type { WorldbookDetailResponse, WorldbookTriggerMode } from './worldbook'
 export type WorkshopRpgTemplateKey = 'romance_sim' | 'trpg_adventure' | 'custom' | 'none'
 
 export interface WorkshopGenerateRequest {
-  modelConfigId?: number | null
   idea: string
   tags?: string[]
   personalityKeywords?: string[]
@@ -64,7 +63,6 @@ export interface WorkshopPolishContext {
 }
 
 export interface WorkshopPolishRequest {
-  modelConfigId?: number | null
   fieldPath: string
   fieldLabel?: string | null
   currentValue: string

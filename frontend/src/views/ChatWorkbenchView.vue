@@ -34,9 +34,10 @@ import {
   type StreamChatMessageCallbacks
 } from '@/api/chat'
 import { listCharactersApi } from '@/api/character'
-import { listModelsApi } from '@/api/model'
+import { isModelNotConfiguredError } from '@/api/http'
 import { listPersonasApi } from '@/api/persona'
 import { listWorldbooksApi } from '@/api/worldbook'
+import { useModelSetupStore } from '@/stores/modelSetup'
 import type { Persona } from '@/types/api'
 import type { CharacterCardResponse } from '@/types/character'
 import type {
@@ -51,11 +52,11 @@ import type {
   RpgUnlockedMilestone,
   UpdateRpgStatePayload
 } from '@/types/chat'
-import type { ModelConfigResponse } from '@/types/model'
 import type { WorldbookResponse } from '@/types/worldbook'
 
 const route = useRoute()
 const router = useRouter()
+const modelSetupStore = useModelSetupStore()
 
 // Reference data
 const sessions = ref<ChatSessionSummary[]>([])
@@ -63,7 +64,6 @@ const activeDetail = ref<ChatSessionDetail | null>(null)
 const treeData = ref<ChatTreeResponse | null>(null)
 const characters = ref<CharacterCardResponse[]>([])
 const personas = ref<Persona[]>([])
-const models = ref<ModelConfigResponse[]>([])
 const worldbooks = ref<WorldbookResponse[]>([])
 
 // UI states
@@ -243,17 +243,15 @@ async function reloadSessionAndTree(sessionId: number) {
 async function loadBootstrapData() {
   loadingSessions.value = true
   try {
-    const [sessionList, charList, personaList, modelList, wbList] = await Promise.all([
+    const [sessionList, charList, personaList, wbList] = await Promise.all([
       listChatSessionsApi(),
       listCharactersApi(),
       listPersonasApi(),
-      listModelsApi(),
       listWorldbooksApi()
     ])
     sessions.value = sessionList
     characters.value = charList
     personas.value = personaList
-    models.value = modelList
     worldbooks.value = wbList
 
     // Handle direct entry from Character Library or Workshop (?characterId=...)
@@ -318,7 +316,15 @@ function openNewSessionDialog() {
 async function handleCreateSession(payload: CreateChatSessionPayload) {
   creatingSession.value = true
   try {
-    const created = await createChatSessionApi(payload)
+    const guarded = await modelSetupStore.runWithModelGuard(
+      () => createChatSessionApi(payload),
+      {
+        heading: '先配置一个可用模型',
+        subtitle: '只需两步粘贴 API Key，校验通过后将自动为你开启新对话。'
+      }
+    )
+    if (!guarded.executed || !guarded.result) return
+    const created = guarded.result
     activeDetail.value = created
     centerViewMode.value = 'stream'
     resetTelemetry()
@@ -390,22 +396,6 @@ async function handleDeleteSession(target: ChatSessionSummary) {
     if (err !== 'cancel' && err !== 'close') {
       ElMessage.error(err instanceof Error ? err.message : '删除会话失败')
     }
-  }
-}
-
-async function handleHotSwapModel(modelConfigId: number) {
-  if (!activeDetail.value || !modelConfigId) return
-  updatingSession.value = true
-  try {
-    activeDetail.value = await updateChatSessionApi(activeDetail.value.session.id, {
-      modelConfigId
-    })
-    ElMessage.success('已切换会话模型，后续回复立即生效')
-    await refreshSessionsQuietly()
-  } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '切换模型失败')
-  } finally {
-    updatingSession.value = false
   }
 }
 
@@ -486,7 +476,8 @@ async function handleToggleWorldbookEntry(entryId: number, enabled: boolean) {
 async function runStreamingOperation(
   sessionId: number,
   optimisticUserContent: string,
-  executor: (streamId: string, callbacks: StreamChatMessageCallbacks, signal: AbortSignal) => Promise<void>
+  executor: (streamId: string, callbacks: StreamChatMessageCallbacks, signal: AbortSignal) => Promise<void>,
+  allowOnboardingRetry = true
 ) {
   const streamId = generateStreamId()
   streaming.value = true
@@ -575,6 +566,18 @@ async function runStreamingOperation(
   } catch (err) {
     const isAbortError = err instanceof DOMException && err.name === 'AbortError'
     clearStreamRefs()
+    if (allowOnboardingRetry && !isAbortError && !doneHandled && isModelNotConfiguredError(err)) {
+      const configured = await modelSetupStore.openOnboardingModal({
+        heading: '先配置一个可用模型',
+        subtitle: '只需两步粘贴 API Key，校验通过后将自动继续发送你的消息。'
+      })
+      if (configured) {
+        await runStreamingOperation(sessionId, optimisticUserContent, executor, false)
+        return
+      }
+      await reloadSessionAndTree(sessionId)
+      return
+    }
     if (!isAbortError && !doneHandled) {
       ElMessage.error(err instanceof Error ? err.message : '流式对话请求失败')
     }
@@ -979,7 +982,6 @@ onBeforeUnmount(() => {
         <ChatLeftSidebar
           :sessions="sessions"
           :active-detail="activeDetail"
-          :models="models"
           :personas="personas"
           :all-worldbooks="worldbooks"
           :last-matched-entries="lastMatchedEntries"
@@ -990,7 +992,6 @@ onBeforeUnmount(() => {
           @select-session="selectSession"
           @rename-session="handleRenameSession"
           @delete-session="handleDeleteSession"
-          @change-model="handleHotSwapModel"
           @change-persona="handleHotSwapPersona"
           @mount-worldbook="handleMountWorldbook"
           @unmount-worldbook="handleUnmountWorldbook"
@@ -1061,7 +1062,6 @@ onBeforeUnmount(() => {
       v-model:visible="newSessionVisible"
       :characters="characters"
       :personas="personas"
-      :models="models"
       :initial-character-id="initialCharacterId"
       :submitting="creatingSession"
       @submit="handleCreateSession"
@@ -1099,7 +1099,6 @@ onBeforeUnmount(() => {
     <ExportMarkdownDialog
       v-model:visible="exportMarkdownVisible"
       :detail="activeDetail"
-      :models="models"
     />
   </div>
 </template>
