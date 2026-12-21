@@ -52,19 +52,19 @@ const layoutDirection = ref<'TB' | 'LR'>('TB')
 const isLight = computed(() => themeStore.theme === 'light')
 
 const dotPatternColor = computed(() =>
-  isLight.value ? 'rgba(0, 0, 0, 0.09)' : 'rgba(255, 255, 255, 0.11)'
+  isLight.value ? 'rgba(20, 30, 51, 0.14)' : 'rgba(228, 190, 116, 0.16)'
 )
 
-const activeEdgeColor = computed(() => (isLight.value ? '#a6751e' : '#e5b869'))
+const activeEdgeColor = computed(() => (isLight.value ? '#9a6816' : '#e4be74'))
 const branchEdgeColor = computed(() =>
-  isLight.value ? 'rgba(110, 110, 115, 0.28)' : 'rgba(161, 161, 166, 0.30)'
+  isLight.value ? 'rgba(65, 80, 107, 0.36)' : 'rgba(166, 181, 206, 0.34)'
 )
 
 const miniMapMaskColor = computed(() =>
-  isLight.value ? 'rgba(245, 245, 247, 0.72)' : 'rgba(0, 0, 0, 0.68)'
+  isLight.value ? 'rgba(236, 229, 213, 0.78)' : 'rgba(9, 16, 30, 0.76)'
 )
 const miniMapMaskStrokeColor = computed(() =>
-  isLight.value ? 'rgba(166, 117, 30, 0.45)' : 'rgba(229, 184, 105, 0.45)'
+  isLight.value ? 'rgba(154, 104, 22, 0.5)' : 'rgba(228, 190, 116, 0.5)'
 )
 
 const { fitView, onNodesInitialized, onPaneReady } = useVueFlow('story-universe-flow')
@@ -210,11 +210,12 @@ const layoutGraph = computed<{ nodes: Node<FlowNodeData>[]; edges: Edge[] }>(() 
     style: e.onActivePath
       ? {
           stroke: activeEdgeColor.value,
-          strokeWidth: 2.3
+          strokeWidth: 2.2
         }
       : {
           stroke: branchEdgeColor.value,
-          strokeWidth: 1.5
+          strokeWidth: 1.4,
+          strokeDasharray: '5 4'
         }
   }))
 
@@ -254,9 +255,9 @@ function roleDisplay(node: ChatTreeNode, isRoot: boolean): string {
 
 function getMiniMapNodeColor(node: Node): string {
   const data = node.data as FlowNodeData | undefined
-  if (data?.node?.isCurrent) return activeEdgeColor.value
-  if (data?.node?.onActivePath) return isLight.value ? '#bc8e3d' : '#b8924d'
-  return isLight.value ? '#c7c7cc' : '#3a3a3c'
+  if (data?.node?.isCurrent) return isLight.value ? '#be4126' : '#d85538'
+  if (data?.node?.onActivePath) return activeEdgeColor.value
+  return isLight.value ? '#9aa6bc' : '#324260'
 }
 </script>
 
@@ -266,22 +267,23 @@ function getMiniMapNodeColor(node: Node): string {
     style="background: var(--tavern-bg-base)"
     data-testid="story-universe-graph"
   >
-    <!-- Floating Top-Left Star-Map Telemetry Pill -->
+    <!-- Floating Top-Left Star-Map Coordinate Telemetry -->
     <div
-      class="absolute top-15 left-4 z-10 tavern-floating-glass rounded-full px-3 py-1 flex items-center gap-2 text-[11.5px] tabular-nums pointer-events-auto"
+      class="absolute top-15 left-4 z-10 tavern-floating-glass rounded-[6px] px-3 py-1.5 flex items-center gap-2 text-[11.5px] atlas-mono pointer-events-auto"
     >
+      <span class="atlas-mag-dot w-2 h-2 is-active shrink-0" aria-hidden="true" />
       <span class="font-medium" style="color: var(--tavern-text-primary)">
         {{ tree?.totalNodes ?? 0 }} 节点
       </span>
       <span style="color: var(--tavern-text-muted)">·</span>
       <span class="font-medium" style="color: var(--tavern-accent)">
-        {{ tree?.branchCount ?? 0 }} 条时间线
+        {{ tree?.branchCount ?? 0 }} 条星轨
       </span>
       <span
-        class="hidden md:inline pl-1 border-l text-[11px]"
-        style="border-color: var(--tavern-border-subtle); color: var(--tavern-text-muted)"
+        class="hidden md:inline pl-2 border-l text-[11px]"
+        style="border-color: var(--tavern-border-subtle); color: var(--tavern-text-muted); font-family: var(--tavern-font-sans)"
       >
-        点击任意节点即时回溯
+        点击任意星点即时回溯
       </span>
     </div>
 
@@ -366,7 +368,7 @@ function getMiniMapNodeColor(node: Node): string {
           />
 
           <div
-            class="star-node w-[236px] rounded-2xl p-3 border transition-all duration-200 cursor-pointer select-none"
+            class="star-node w-[238px] rounded-[6px] p-3 border transition-all duration-200 cursor-pointer select-none"
             :class="{
               'star-node--current': data.node.isCurrent,
               'star-node--active': data.node.onActivePath && !data.node.isCurrent,
@@ -376,18 +378,12 @@ function getMiniMapNodeColor(node: Node): string {
             :data-testid="`tree-node-${data.node.id}`"
             @click="handleCardClick(data.node)"
           >
-            <!-- Top Row: Role Micro-Badge + Status -->
+            <!-- Top Row: Coordinate Index + Reticle Status -->
             <div class="flex items-center justify-between gap-1.5 mb-1.5">
               <div class="flex items-center gap-1.5 min-w-0">
                 <span
-                  class="w-1.5 h-1.5 rounded-full shrink-0"
-                  :style="{
-                    background: data.isRoot
-                      ? 'var(--tavern-accent)'
-                      : data.node.role === 'USER'
-                        ? 'var(--tavern-text-secondary)'
-                        : 'var(--tavern-accent)'
-                  }"
+                  class="atlas-mag-dot shrink-0"
+                  :class="data.node.isCurrent ? 'w-2 h-2 is-active' : data.node.onActivePath ? 'w-1.5 h-1.5 is-lit' : 'w-1.5 h-1.5'"
                 />
                 <span
                   class="text-[11px] font-semibold truncate"
@@ -396,14 +392,14 @@ function getMiniMapNodeColor(node: Node): string {
                   {{ roleDisplay(data.node, data.isRoot) }}
                 </span>
                 <span
-                  class="text-[10px] tabular-nums shrink-0"
+                  class="atlas-mono text-[10px] shrink-0"
                   style="color: var(--tavern-text-muted)"
                 >
                   #{{ data.node.id }}
                 </span>
                 <span
                   v-if="data.node.siblingCount > 1"
-                  class="text-[10px] px-1.5 rounded-full tabular-nums shrink-0"
+                  class="atlas-mono text-[10px] px-1.5 rounded-[4px] shrink-0"
                   style="background: var(--tavern-bg-pill); color: var(--tavern-text-muted)"
                 >
                   {{ data.node.siblingIndex }}/{{ data.node.siblingCount }}
@@ -412,14 +408,14 @@ function getMiniMapNodeColor(node: Node): string {
 
               <span
                 v-if="data.node.isCurrent"
-                class="text-[10px] px-1.5 py-0.5 rounded-full font-semibold shrink-0"
-                style="background: var(--tavern-accent); color: var(--tavern-accent-ink)"
+                class="text-[10px] px-1.5 py-0.5 rounded-[4px] font-semibold shrink-0"
+                style="background: var(--tavern-ember); color: var(--tavern-ember-ink)"
               >
                 当前
               </span>
               <span
                 v-else-if="data.node.status === 'INTERRUPTED'"
-                class="text-[10px] px-1.5 py-0.5 rounded-full shrink-0"
+                class="text-[10px] px-1.5 py-0.5 rounded-[4px] shrink-0"
                 style="background: var(--tavern-bg-pill); color: var(--tavern-text-muted)"
               >
                 已中断
@@ -429,7 +425,7 @@ function getMiniMapNodeColor(node: Node): string {
             <!-- Optional Ending Seal Badge (Warm Gold) -->
             <div
               v-if="data.node.endingReached"
-              class="mb-1.5 inline-flex items-center gap-1 text-[10.5px] px-2 py-0.5 rounded-full font-semibold max-w-full border"
+              class="mb-1.5 inline-flex items-center gap-1 text-[10.5px] px-2 py-0.5 rounded-[4px] font-semibold max-w-full border"
               style="
                 background: var(--tavern-accent-soft);
                 color: var(--tavern-accent);
@@ -437,7 +433,9 @@ function getMiniMapNodeColor(node: Node): string {
               "
               data-testid="tree-node-ending-badge"
             >
-              <span>✦</span>
+              <svg viewBox="0 0 16 16" class="w-3 h-3 shrink-0" fill="currentColor" aria-hidden="true">
+                <path d="M8 1l1.7 4.7L14.5 7.5 9.7 9.3 8 14l-1.7-4.7-4.8-1.8 4.8-1.8L8 1z" />
+              </svg>
               <span class="truncate">结局 · {{ data.node.endingTitle || '本线结局达成' }}</span>
             </div>
 
@@ -560,27 +558,30 @@ function getMiniMapNodeColor(node: Node): string {
       </VueFlow>
     </div>
 
-    <!-- Floating Frosted-Glass Bottom Node Action Bar -->
+    <!-- Floating Star Atlas Bottom Node Action Bar -->
     <div
       v-if="currentTreeNode"
-      class="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 max-w-[calc(100%-32px)] tavern-floating-glass rounded-2xl px-4 py-2.5 flex flex-col gap-2"
+      class="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 max-w-[calc(100%-32px)] tavern-floating-glass rounded-[8px] px-4 py-2.5 flex flex-col gap-2"
       style="box-shadow: var(--tavern-shadow)"
       data-testid="tree-active-node-dock"
     >
       <div class="flex items-center gap-2 text-[12px] min-w-0">
-        <span class="font-semibold tabular-nums shrink-0" style="color: var(--tavern-accent)">
+        <span class="atlas-mono font-semibold shrink-0" style="color: var(--tavern-accent)">
           #{{ currentTreeNode.id }}
         </span>
         <span
           v-if="currentTreeNode.endingReached"
-          class="px-2 py-0.5 rounded-full text-[10.5px] font-semibold shrink-0 border"
+          class="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] text-[10.5px] font-semibold shrink-0 border"
           style="
             background: var(--tavern-accent-soft);
             color: var(--tavern-accent);
             border-color: var(--tavern-accent-border);
           "
         >
-          ✦ {{ currentTreeNode.endingTitle || '结局达成' }}
+          <svg viewBox="0 0 16 16" class="w-3 h-3 shrink-0" fill="currentColor" aria-hidden="true">
+            <path d="M8 1l1.7 4.7L14.5 7.5 9.7 9.3 8 14l-1.7-4.7-4.8-1.8 4.8-1.8L8 1z" />
+          </svg>
+          <span>{{ currentTreeNode.endingTitle || '结局达成' }}</span>
         </span>
         <span
           v-if="currentTreeNode.branchLabel"
@@ -678,10 +679,10 @@ function getMiniMapNodeColor(node: Node): string {
 <style scoped>
 .tavern-flow-wrapper :deep(.vue-flow__controls) {
   background: var(--tavern-bg-overlay);
-  backdrop-filter: blur(20px) saturate(160%);
-  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
   border: 1px solid var(--tavern-border-subtle);
-  border-radius: 12px;
+  border-radius: 6px;
   overflow: hidden;
   box-shadow: var(--tavern-shadow-sm);
   margin-bottom: 16px;
@@ -703,10 +704,10 @@ function getMiniMapNodeColor(node: Node): string {
 
 .tavern-flow-wrapper :deep(.vue-flow__minimap) {
   background: var(--tavern-bg-overlay);
-  backdrop-filter: blur(20px) saturate(160%);
-  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
   border: 1px solid var(--tavern-border-subtle);
-  border-radius: 12px;
+  border-radius: 6px;
   overflow: hidden;
   box-shadow: var(--tavern-shadow-sm);
   margin-bottom: 16px;
@@ -722,7 +723,7 @@ function getMiniMapNodeColor(node: Node): string {
 }
 
 .tavern-flow-wrapper :deep(.star-edge-active .vue-flow__edge-path) {
-  filter: drop-shadow(0 0 6px rgba(229, 184, 105, 0.35));
+  stroke-linecap: round;
 }
 
 .star-node {
@@ -730,8 +731,8 @@ function getMiniMapNodeColor(node: Node): string {
 }
 
 .star-node--current {
-  border-color: var(--tavern-accent);
-  box-shadow: 0 0 0 1px var(--tavern-accent), 0 10px 30px rgba(229, 184, 105, 0.14);
+  border-color: var(--tavern-ember);
+  box-shadow: 0 10px 28px rgba(4, 9, 20, 0.45);
 }
 
 .star-node--active {
@@ -740,12 +741,11 @@ function getMiniMapNodeColor(node: Node): string {
 
 .star-node--branch {
   border-color: var(--tavern-border-subtle);
-  opacity: 0.78;
+  opacity: 0.8;
 }
 
 .star-node--ending {
-  border-color: var(--tavern-accent-border);
-  box-shadow: 0 0 0 1px var(--tavern-accent-soft);
+  border-color: var(--tavern-accent);
   opacity: 1;
 }
 

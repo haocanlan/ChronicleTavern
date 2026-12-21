@@ -24,3 +24,6 @@ frontend/*.local
 .env.local
 backend/.env
 frontend/.env.local
+
+# Local design tooling scratch & review captures
+.impeccable/

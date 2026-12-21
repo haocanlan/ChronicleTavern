@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
+  Close,
   Delete,
   Edit,
   MagicStick,
@@ -253,19 +254,19 @@ onBeforeUnmount(() => {
     class="flex flex-col lg:flex-row flex-1 min-h-0 h-full overflow-hidden"
     style="background: var(--tavern-bg-base)"
   >
-    <!-- Left Rail: 280px Deep Graphite Directory (Apple Notes Sidebar) -->
+    <!-- Left Rail: 284px Celestial Lore Atlas Index -->
     <aside
-      class="w-full lg:w-[280px] shrink-0 flex flex-col border-b lg:border-b-0 lg:border-r lg:h-full lg:min-h-0 overflow-hidden"
-      style="background: var(--tavern-bg-sidebar); border-color: var(--tavern-border-subtle)"
+      class="w-full lg:w-[284px] shrink-0 flex flex-col border-b lg:border-b-0 lg:border-r lg:h-full lg:min-h-0 overflow-hidden"
+      style="background: var(--tavern-bg-sidebar); border-color: var(--tavern-border)"
       data-testid="worldbooks-list-pane"
     >
-      <!-- Minimal Top Search + Add Button -->
+      <!-- Top Search + Add Button -->
       <div
         class="px-3.5 py-3 flex items-center gap-2 border-b shrink-0"
         style="border-color: var(--tavern-border-subtle)"
       >
         <div
-          class="flex-1 min-w-0 flex items-center gap-2 h-8 px-2.5 rounded-lg border transition-colors focus-within:border-[var(--tavern-accent)]"
+          class="flex-1 min-w-0 flex items-center gap-2 h-8 px-2.5 rounded-[6px] border transition-colors focus-within:border-[var(--tavern-accent)]"
           style="background: var(--tavern-bg-input); border-color: var(--tavern-border-subtle)"
         >
           <el-icon :size="13" class="shrink-0" style="color: var(--tavern-text-muted)">
@@ -283,18 +284,23 @@ onBeforeUnmount(() => {
           <button
             v-if="hasSearch"
             type="button"
-            class="text-[11px] bg-transparent border-0 cursor-pointer px-1"
+            class="w-5 h-5 rounded-[4px] flex items-center justify-center bg-transparent border-0 cursor-pointer transition-colors hover:bg-[var(--tavern-bg-hover)]"
             style="color: var(--tavern-text-muted)"
+            aria-label="清除搜索"
             @click="keyword = ''; fetchWorldbooks()"
           >
-            ×
+            <el-icon :size="11"><Close /></el-icon>
           </button>
         </div>
 
         <button
           type="button"
-          class="w-8 h-8 rounded-lg border-0 flex items-center justify-center shrink-0 cursor-pointer transition-colors hover:bg-[var(--tavern-bg-hover)]"
-          style="background: var(--tavern-bg-elevated); color: var(--tavern-accent)"
+          class="w-8 h-8 rounded-[6px] border flex items-center justify-center shrink-0 cursor-pointer transition-colors hover:bg-[var(--tavern-bg-hover)]"
+          style="
+            background: var(--tavern-bg-elevated);
+            border-color: var(--tavern-border-subtle);
+            color: var(--tavern-accent);
+          "
           title="新建世界观"
           data-testid="create-worldbook-btn"
           @click="openCreateWorldbook"
@@ -325,29 +331,37 @@ onBeforeUnmount(() => {
         <article
           v-for="wb in worldbooks"
           :key="wb.id"
-          class="group rounded-xl px-3 py-2.5 cursor-pointer transition-colors"
+          class="group rounded-[6px] px-3 py-2.5 cursor-pointer border transition-colors"
           :style="
             selectedWorldbookId === wb.id
-              ? { background: 'var(--tavern-bg-hover)' }
-              : { background: 'transparent' }
+              ? {
+                  background: 'var(--tavern-accent-soft)',
+                  borderColor: 'var(--tavern-accent-border)'
+                }
+              : {
+                  background: 'transparent',
+                  borderColor: 'transparent'
+                }
           "
-          :class="selectedWorldbookId === wb.id ? '' : 'hover:bg-[var(--tavern-bg-elevated)]'"
+          :class="selectedWorldbookId === wb.id ? '' : 'hover:bg-[var(--tavern-bg-elevated)] hover:border-[var(--tavern-border-subtle)]'"
           :data-testid="`worldbook-item-${wb.id}`"
           @click="selectWorldbook(wb.id)"
         >
           <div class="flex items-start justify-between gap-2">
-            <h3
-              class="text-[13.5px] m-0 truncate leading-snug"
-              :class="selectedWorldbookId === wb.id ? 'font-semibold' : 'font-medium'"
-              :style="{
-                color:
-                  selectedWorldbookId === wb.id
-                    ? 'var(--tavern-text-primary)'
-                    : 'var(--tavern-text-primary)'
-              }"
-            >
-              {{ wb.title }}
-            </h3>
+            <div class="flex items-center gap-2 min-w-0">
+              <span
+                class="atlas-mag-dot shrink-0"
+                :class="selectedWorldbookId === wb.id ? 'w-2 h-2 is-active' : 'w-1.5 h-1.5'"
+                aria-hidden="true"
+              />
+              <h3
+                class="text-[13.5px] m-0 truncate leading-snug"
+                :class="selectedWorldbookId === wb.id ? 'font-semibold' : 'font-medium'"
+                style="color: var(--tavern-text-primary)"
+              >
+                {{ wb.title }}
+              </h3>
+            </div>
 
             <div
               class="flex items-center gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity"
@@ -396,11 +410,11 @@ onBeforeUnmount(() => {
       </div>
     </aside>
 
-    <!-- Right Canvas: Pure Black / Pure White Apple Notes Reading & AI Expansion Canvas -->
+    <!-- Right Canvas: Celestial Lore Reading & AI Expansion Atlas -->
     <section
       ref="entriesScrollRef"
-      class="flex-1 min-w-0 min-h-0 overflow-y-auto overscroll-contain"
-      style="background: var(--tavern-bg-base)"
+      class="flex-1 min-w-0 min-h-0 overflow-y-auto overscroll-contain atlas-canvas"
+      style="background-color: var(--tavern-bg-base)"
       data-testid="worldbooks-entries-pane"
     >
       <!-- Empty Worldbooks Canvas -->
@@ -409,17 +423,21 @@ onBeforeUnmount(() => {
         class="h-full min-h-[380px] flex flex-col items-center justify-center px-6 text-center space-y-5"
       >
         <div
-          class="w-12 h-12 rounded-2xl flex items-center justify-center"
-          style="background: var(--tavern-accent-soft); color: var(--tavern-accent)"
+          class="w-12 h-12 rounded-full border flex items-center justify-center"
+          style="
+            background: var(--tavern-accent-soft);
+            border-color: var(--tavern-accent-border);
+            color: var(--tavern-accent);
+          "
         >
           <el-icon :size="22"><Reading /></el-icon>
         </div>
         <div class="space-y-2 max-w-md">
           <h2
-            class="text-[24px] font-semibold tracking-[-0.025em] m-0"
-            style="color: var(--tavern-text-primary)"
+            class="atlas-display text-[26px] font-bold tracking-[0.01em] m-0"
+            style="color: var(--tavern-accent)"
           >
-            {{ hasSearch ? '没有找到匹配的世界观' : '记录属于你的故事世界' }}
+            {{ hasSearch ? '没有找到匹配的世界观' : '绘录属于你的故事星域' }}
           </h2>
           <p class="text-[14px] leading-relaxed m-0" style="color: var(--tavern-text-secondary)">
             {{
@@ -461,20 +479,20 @@ onBeforeUnmount(() => {
         class="max-w-[760px] mx-auto px-6 sm:px-10 py-8 sm:py-10 space-y-7"
       >
         <!-- Document Title & Description Header -->
-        <header class="space-y-3">
+        <header class="space-y-3 pb-4 border-b" style="border-color: var(--tavern-border)">
           <div class="flex items-start justify-between gap-4">
             <h1
-              class="text-[28px] sm:text-[32px] font-semibold tracking-[-0.025em] leading-tight m-0"
-              style="color: var(--tavern-text-primary)"
+              class="atlas-display text-[30px] sm:text-[34px] font-bold tracking-[0.01em] leading-tight m-0"
+              style="color: var(--tavern-accent)"
               data-testid="worldbook-doc-title"
             >
               {{ selectedDetail.title }}
             </h1>
 
-            <div class="flex items-center gap-1 pt-1 shrink-0">
+            <div class="flex items-center gap-1.5 pt-1 shrink-0">
               <button
                 type="button"
-                class="h-8 px-2.5 rounded-lg border-0 bg-transparent text-[12.5px] font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors hover:bg-[var(--tavern-bg-hover)]"
+                class="h-8 px-2.5 rounded-[6px] border border-transparent bg-transparent text-[12.5px] font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors hover:bg-[var(--tavern-bg-hover)] hover:border-[var(--tavern-border-subtle)]"
                 style="color: var(--tavern-text-secondary)"
                 @click="openEditWorldbook(selectedDetail)"
               >
@@ -483,7 +501,7 @@ onBeforeUnmount(() => {
               </button>
               <button
                 type="button"
-                class="h-8 px-2.5 rounded-lg border-0 bg-transparent text-[12.5px] font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors hover:bg-[var(--tavern-bg-hover)]"
+                class="h-8 px-2.5 rounded-[6px] border border-transparent bg-transparent text-[12.5px] font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors hover:bg-[var(--tavern-bg-hover)] hover:border-[var(--tavern-border-subtle)]"
                 style="color: var(--tavern-text-secondary)"
                 data-testid="add-manual-entry-btn"
                 @click="openCreateEntry"
@@ -511,9 +529,9 @@ onBeforeUnmount(() => {
           </p>
         </header>
 
-        <!-- Spotlight-Style One-Line AI Lore Expansion Capsule -->
+        <!-- Star Atlas One-Line AI Lore Expansion Plate -->
         <div
-          class="rounded-full p-1.5 pl-4 flex items-center gap-2.5 border transition-all focus-within:border-[var(--tavern-accent)]"
+          class="rounded-[8px] p-2 pl-4 flex items-center gap-2.5 border transition-all focus-within:border-[var(--tavern-accent)]"
           style="
             background: var(--tavern-bg-elevated);
             border-color: var(--tavern-border);
@@ -562,8 +580,7 @@ onBeforeUnmount(() => {
         <!-- Entries Empty State -->
         <div
           v-if="selectedDetail.entries.length === 0"
-          class="rounded-2xl px-6 py-12 border text-center space-y-3"
-          style="background: var(--tavern-bg-elevated); border-color: var(--tavern-border-subtle)"
+          class="atlas-plate px-6 py-12 text-center space-y-3"
         >
           <div class="text-[15px] font-medium" style="color: var(--tavern-text-primary)">
             这本世界观还没有设定条目
@@ -578,26 +595,29 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <!-- Clean Solid Rounded Entry Blocks (Title + Body + Minimal iOS Switch + Hover Edit/Delete) -->
+        <!-- Star Atlas Coordinate Entry Plates -->
         <div v-else class="space-y-3.5 pb-8">
           <article
             v-for="entry in selectedDetail.entries"
             :key="entry.id"
-            class="group rounded-2xl px-5 py-4.5 border transition-all"
+            class="group atlas-plate px-5 py-4.5 transition-all"
             :class="entry.enabled ? 'opacity-100' : 'opacity-55'"
-            style="
-              background: var(--tavern-bg-elevated);
-              border-color: var(--tavern-border-subtle);
-            "
             :data-testid="`worldbook-entry-card-${entry.id}`"
           >
             <div class="flex items-start justify-between gap-3">
-              <h3
-                class="text-[15.5px] font-semibold tracking-[-0.01em] m-0 leading-snug"
-                style="color: var(--tavern-text-primary)"
-              >
-                {{ entry.title }}
-              </h3>
+              <div class="flex items-center gap-2.5 min-w-0">
+                <span
+                  class="atlas-mag-dot w-1.5 h-1.5 shrink-0"
+                  :class="entry.enabled ? 'is-lit' : ''"
+                  aria-hidden="true"
+                />
+                <h3
+                  class="atlas-display text-[16px] font-bold tracking-[0.01em] m-0 leading-snug"
+                  style="color: var(--tavern-text-primary)"
+                >
+                  {{ entry.title }}
+                </h3>
+              </div>
 
               <div class="flex items-center gap-1.5 shrink-0">
                 <div class="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">

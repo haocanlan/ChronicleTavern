@@ -62,10 +62,10 @@ const renderedHtml = computed(() => {
 
 .tavern-markdown-body :deep(blockquote) {
   margin: 0.65em 0;
-  padding: 0.45em 0.85em;
-  border-left: 3px solid var(--tavern-accent);
-  background: var(--tavern-accent-soft);
-  border-radius: 0 8px 8px 0;
+  padding: 0.55em 0.9em;
+  border: 1px solid var(--tavern-border-subtle);
+  background: var(--tavern-bg-input);
+  border-radius: 6px;
   color: var(--tavern-text-secondary);
 }
 

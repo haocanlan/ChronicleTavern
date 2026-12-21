@@ -2,7 +2,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { ArrowDown, ArrowUp, MagicStick, Plus, Reading, RefreshLeft } from '@element-plus/icons-vue'
+import { ArrowDown, ArrowRight, ArrowUp, MagicStick, Plus, Reading, RefreshLeft } from '@element-plus/icons-vue'
 import AvatarUploader from '@/components/AvatarUploader.vue'
 import RpgSchemaEditor from './RpgSchemaEditor.vue'
 import {
@@ -542,12 +542,13 @@ function closeDialog() {
       <div class="pt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <button
           type="button"
-          class="text-xs bg-transparent border-0 p-0 cursor-pointer transition-opacity hover:opacity-80 text-left"
+          class="inline-flex items-center gap-1.5 text-xs bg-transparent border-0 p-0 cursor-pointer transition-colors hover:text-[var(--tavern-accent)] text-left"
           style="color: var(--tavern-text-secondary)"
           data-testid="switch-to-manual-btn"
           @click="switchToBlankManual"
         >
-          或者，空白手动填写 →
+          <span>或者，空白手动填写</span>
+          <el-icon :size="12"><ArrowRight /></el-icon>
         </button>
 
         <div class="flex items-center justify-end gap-2">
@@ -574,7 +575,7 @@ function closeDialog() {
       <!-- AI Draft Companion Worldbook Banner -->
       <div
         v-if="!isEditingExisting && generatedWorldbook"
-        class="rounded-2xl p-4 border space-y-2.5"
+        class="rounded-[8px] p-4 border space-y-2.5"
         style="
           background: var(--tavern-bg-elevated);
           border-color: var(--tavern-accent-border);
@@ -657,7 +658,7 @@ function closeDialog() {
 
       <!-- Single Avatar + Horizontal Row of 6 Built-in Presets -->
       <div
-        class="rounded-2xl p-4 border space-y-3"
+        class="rounded-[8px] p-4 border space-y-3"
         style="background: var(--tavern-bg-elevated); border-color: var(--tavern-border-subtle)"
       >
         <div class="flex flex-col lg:flex-row lg:items-center gap-4">
@@ -843,7 +844,7 @@ function closeDialog() {
       <!-- Existing Worldbook Binding (hidden when auto-creating companion worldbook) -->
       <div
         v-if="isEditingExisting || !generatedWorldbook || !createCompanionWorldbook"
-        class="rounded-2xl p-4 border space-y-2"
+        class="rounded-[8px] p-4 border space-y-2"
         style="background: var(--tavern-bg-elevated); border-color: var(--tavern-border-subtle)"
       >
         <div class="flex items-center justify-between gap-2">

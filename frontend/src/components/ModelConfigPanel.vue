@@ -187,8 +187,12 @@ onMounted(() => {
       class="apple-inset-group px-6 py-12 text-center space-y-4"
     >
       <div
-        class="w-12 h-12 mx-auto rounded-2xl flex items-center justify-center"
-        style="background: var(--tavern-accent-soft); color: var(--tavern-accent)"
+        class="w-12 h-12 mx-auto rounded-full border flex items-center justify-center"
+        style="
+          background: var(--tavern-accent-soft);
+          border-color: var(--tavern-accent-border);
+          color: var(--tavern-accent);
+        "
       >
         <el-icon :size="22"><Cpu /></el-icon>
       </div>
@@ -217,7 +221,7 @@ onMounted(() => {
           <!-- Left Identity -->
           <div class="flex items-start sm:items-center gap-3.5 min-w-0 flex-1">
             <div
-              class="w-9 h-9 rounded-xl flex items-center justify-center text-xs font-semibold shrink-0"
+              class="w-9 h-9 rounded-[6px] flex items-center justify-center text-xs font-semibold shrink-0"
               :style="
                 item.isDefault
                   ? {

@@ -72,11 +72,11 @@ function formatShortTime(raw: string | null | undefined): string {
     <!-- Minimal 48px Top Header: Back to Scripts + New Chat Icon -->
     <div
       class="h-12 px-3 flex items-center justify-between gap-2 border-b shrink-0"
-      style="border-color: var(--tavern-border-subtle)"
+      style="border-color: var(--tavern-border)"
     >
       <button
         type="button"
-        class="h-8 px-2 rounded-lg border-0 bg-transparent inline-flex items-center gap-1.5 text-[13px] font-medium cursor-pointer transition-colors hover:bg-[var(--tavern-bg-hover)]"
+        class="h-8 px-2.5 rounded-[6px] border border-transparent bg-transparent inline-flex items-center gap-1.5 text-[13px] font-medium cursor-pointer transition-colors hover:bg-[var(--tavern-bg-hover)] hover:border-[var(--tavern-border-subtle)]"
         style="color: var(--tavern-text-secondary)"
         data-testid="back-to-characters-btn"
         @click="router.push('/characters')"
@@ -87,8 +87,12 @@ function formatShortTime(raw: string | null | undefined): string {
 
       <button
         type="button"
-        class="w-8 h-8 rounded-lg border-0 flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--tavern-bg-hover)]"
-        style="background: var(--tavern-bg-elevated); color: var(--tavern-accent)"
+        class="w-8 h-8 rounded-[6px] border flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--tavern-bg-hover)]"
+        style="
+          background: var(--tavern-bg-elevated);
+          border-color: var(--tavern-border-subtle);
+          color: var(--tavern-accent);
+        "
         title="开启新对话"
         data-testid="open-new-session-btn"
         @click="emit('create-new')"
@@ -122,20 +126,32 @@ function formatShortTime(raw: string | null | undefined): string {
       <div
         v-for="item in sessions"
         :key="item.id"
-        class="group rounded-xl px-2.5 py-2 cursor-pointer transition-colors"
+        class="group rounded-[6px] px-2.5 py-2 cursor-pointer border transition-colors"
         :style="
           activeDetail?.session.id === item.id
-            ? { background: 'var(--tavern-bg-hover)' }
-            : { background: 'transparent' }
+            ? {
+                background: 'var(--tavern-accent-soft)',
+                borderColor: 'var(--tavern-accent-border)'
+              }
+            : {
+                background: 'transparent',
+                borderColor: 'transparent'
+              }
         "
-        :class="activeDetail?.session.id === item.id ? '' : 'hover:bg-[var(--tavern-bg-elevated)]'"
+        :class="activeDetail?.session.id === item.id ? '' : 'hover:bg-[var(--tavern-bg-elevated)] hover:border-[var(--tavern-border-subtle)]'"
         :data-testid="`session-item-${item.id}`"
         @click="emit('select-session', item.id)"
       >
         <div class="flex items-center gap-2.5">
           <div
-            class="w-8 h-8 rounded-lg overflow-hidden shrink-0 flex items-center justify-center border"
-            style="border-color: var(--tavern-border-subtle); background: var(--tavern-bg-elevated)"
+            class="w-8 h-8 rounded-[6px] overflow-hidden shrink-0 flex items-center justify-center border"
+            :style="{
+              borderColor:
+                activeDetail?.session.id === item.id
+                  ? 'var(--tavern-accent-border)'
+                  : 'var(--tavern-border-subtle)',
+              background: 'var(--tavern-bg-elevated)'
+            }"
           >
             <img
               v-if="item.characterAvatarUrl"
@@ -143,7 +159,7 @@ function formatShortTime(raw: string | null | undefined): string {
               :alt="item.characterName"
               class="w-full h-full object-cover"
             />
-            <span v-else class="text-xs font-semibold" style="color: var(--tavern-accent)">
+            <span v-else class="atlas-display text-xs font-bold" style="color: var(--tavern-accent)">
               {{ item.characterName.slice(0, 1) }}
             </span>
           </div>
@@ -164,7 +180,7 @@ function formatShortTime(raw: string | null | undefined): string {
               >
                 <button
                   type="button"
-                  class="w-6 h-6 rounded-md bg-transparent border-0 flex items-center justify-center cursor-pointer hover:bg-[var(--tavern-bg-pill)]"
+                  class="w-6 h-6 rounded-[4px] bg-transparent border-0 flex items-center justify-center cursor-pointer hover:bg-[var(--tavern-bg-pill)]"
                   style="color: var(--tavern-text-secondary)"
                   title="重命名会话"
                   @click="emit('rename-session', item)"
@@ -173,7 +189,7 @@ function formatShortTime(raw: string | null | undefined): string {
                 </button>
                 <button
                   type="button"
-                  class="w-6 h-6 rounded-md bg-transparent border-0 flex items-center justify-center cursor-pointer hover:bg-[var(--tavern-negative-soft)]"
+                  class="w-6 h-6 rounded-[4px] bg-transparent border-0 flex items-center justify-center cursor-pointer hover:bg-[var(--tavern-negative-soft)]"
                   style="color: var(--tavern-text-muted)"
                   title="删除会话"
                   @click="emit('delete-session', item)"
@@ -188,7 +204,7 @@ function formatShortTime(raw: string | null | undefined): string {
               style="color: var(--tavern-text-muted)"
             >
               <span class="truncate">{{ item.characterName }}</span>
-              <span class="shrink-0 tabular-nums text-[10.5px]">
+              <span class="shrink-0 atlas-mono text-[10.5px]">
                 {{ formatShortTime(item.updatedAt) }}
               </span>
             </div>

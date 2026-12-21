@@ -4,156 +4,177 @@
 html[data-theme="dark"] {
   color-scheme: dark;
 
-  /* Apple Dark Cinema surface ladder */
-  --tavern-bg-base: #000000;
-  --tavern-bg-sidebar: #0d0d0f;
-  --tavern-bg-inspector: #0e0e10;
-  --tavern-bg-elevated: #161618;
-  --tavern-bg-hover: #1f1f23;
-  --tavern-bg-input: #1c1c1e;
-  --tavern-bg-overlay: rgba(24, 24, 27, 0.84);
-  --tavern-bg-pill: rgba(255, 255, 255, 0.06);
+  /* Typography voices */
+  --tavern-font-display: "Noto Serif SC", "Spectral", Georgia, serif;
+  --tavern-font-sans: "Noto Sans SC", -apple-system, BlinkMacSystemFont, "PingFang SC",
+    "Hiragino Sans GB", sans-serif;
+  --tavern-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  /* Compatibility aliases for views migrating across #14-#17 */
-  --tavern-surface: #161618;
-  --tavern-surface-strong: #1c1c1f;
-  --tavern-surface-hover: #1f1f23;
-  --tavern-sidebar: #0d0d0f;
+  /* Celestial Star Atlas — Night Observatory surface ladder */
+  --tavern-bg-base: #0d1526;
+  --tavern-bg-sidebar: #09101e;
+  --tavern-bg-inspector: #0b1323;
+  --tavern-bg-elevated: #131e34;
+  --tavern-bg-hover: #1b2a47;
+  --tavern-bg-input: #0f192d;
+  --tavern-bg-overlay: rgba(11, 19, 35, 0.92);
+  --tavern-bg-pill: rgba(228, 190, 116, 0.08);
 
-  /* Hairlines & borders */
-  --tavern-border-subtle: rgba(255, 255, 255, 0.08);
-  --tavern-border: rgba(255, 255, 255, 0.14);
-  --tavern-border-strong: rgba(255, 255, 255, 0.22);
+  /* Compatibility aliases */
+  --tavern-surface: #131e34;
+  --tavern-surface-strong: #192642;
+  --tavern-surface-hover: #1b2a47;
+  --tavern-sidebar: #09101e;
 
-  /* High-contrast neutral typography */
-  --tavern-text-primary: #f5f5f7;
-  --tavern-text-secondary: #a1a1a6;
-  --tavern-text-muted: #6e6e73;
+  /* Celestial coordinate hairlines & borders */
+  --tavern-border-subtle: rgba(228, 190, 116, 0.16);
+  --tavern-border: rgba(228, 190, 116, 0.28);
+  --tavern-border-strong: rgba(228, 190, 116, 0.48);
 
-  /* Restrained Chronicle Warm Gold signature accent (~8% budget) */
-  --tavern-accent: #e5b869;
-  --tavern-accent-bright: #f0ca82;
-  --tavern-accent-hover: #ecc67f;
-  --tavern-accent-soft: rgba(229, 184, 105, 0.14);
-  --tavern-accent-border: rgba(229, 184, 105, 0.34);
-  --tavern-accent-ink: #111113;
+  /* Stardust & Celestial Slate typography (tinted from world, >=4.5:1) */
+  --tavern-text-primary: #f2f0e6;
+  --tavern-text-secondary: #a6b5ce;
+  --tavern-text-muted: #7c8fac;
 
-  /* Apple semantic feedback colors */
-  --tavern-positive: #30d158;
-  --tavern-positive-soft: rgba(48, 209, 88, 0.14);
-  --tavern-positive-border: rgba(48, 209, 88, 0.30);
-  --tavern-negative: #ff453a;
-  --tavern-negative-soft: rgba(255, 69, 58, 0.14);
-  --tavern-negative-border: rgba(255, 69, 58, 0.30);
+  /* Signature Champagne Warm Gold */
+  --tavern-accent: #e4be74;
+  --tavern-accent-bright: #f2d291;
+  --tavern-accent-hover: #ecc882;
+  --tavern-accent-soft: rgba(228, 190, 116, 0.13);
+  --tavern-accent-border: rgba(228, 190, 116, 0.38);
+  --tavern-accent-ink: #0b111f;
 
-  /* Depth & motion */
-  --tavern-shadow: 0 20px 56px rgba(0, 0, 0, 0.65);
-  --tavern-shadow-sm: 0 4px 16px rgba(0, 0, 0, 0.42);
+  /* Star Amber / Ember Reticle (Active focus & key actions, >=4.8:1 with #faf6ee) */
+  --tavern-ember: #bf4126;
+  --tavern-ember-hover: #cc4a2e;
+  --tavern-ember-soft: rgba(216, 85, 56, 0.16);
+  --tavern-ember-border: rgba(216, 85, 56, 0.52);
+  --tavern-ember-ink: #faf6ee;
+
+  /* Semantic state feedback */
+  --tavern-positive: #48c78e;
+  --tavern-positive-soft: rgba(72, 199, 142, 0.14);
+  --tavern-positive-border: rgba(72, 199, 142, 0.34);
+  --tavern-negative: #e85d5a;
+  --tavern-negative-soft: rgba(232, 93, 90, 0.15);
+  --tavern-negative-border: rgba(232, 93, 90, 0.36);
+
+  /* Coordinate grid & elevation */
+  --tavern-grid-line: rgba(228, 190, 116, 0.045);
+  --tavern-shadow: 0 22px 54px rgba(3, 7, 16, 0.62);
+  --tavern-shadow-sm: 0 6px 20px rgba(4, 9, 20, 0.42);
   --tavern-ease: cubic-bezier(0.22, 1, 0.36, 1);
 
-  /* Element Plus Dark convergence */
-  --el-color-primary: #e5b869;
-  --el-color-primary-light-3: #ecc67f;
-  --el-color-primary-light-5: #f2d59d;
+  /* Element Plus Dark Atlas convergence */
+  --el-color-primary: #e4be74;
+  --el-color-primary-light-3: #ecc882;
+  --el-color-primary-light-5: #f2d69f;
   --el-color-primary-light-7: #f7e4be;
-  --el-color-primary-light-9: rgba(229, 184, 105, 0.14);
-  --el-color-primary-dark-2: #c99b4d;
-  --el-color-success: #30d158;
-  --el-color-danger: #ff453a;
-  --el-color-warning: #ffd60a;
+  --el-color-primary-light-9: rgba(228, 190, 116, 0.14);
+  --el-color-primary-dark-2: #c9a052;
+  --el-color-success: #48c78e;
+  --el-color-danger: #e85d5a;
+  --el-color-warning: #e4be74;
 
-  --el-bg-color: #161618;
-  --el-bg-color-page: #000000;
-  --el-bg-color-overlay: #1c1c1e;
-  --el-fill-color-blank: #1c1c1e;
-  --el-fill-color-light: #1f1f23;
-  --el-fill-color-lighter: #242428;
-  --el-border-color: rgba(255, 255, 255, 0.12);
-  --el-border-color-light: rgba(255, 255, 255, 0.08);
-  --el-border-color-lighter: rgba(255, 255, 255, 0.06);
-  --el-border-color-hover: rgba(255, 255, 255, 0.24);
-  --el-text-color-primary: #f5f5f7;
-  --el-text-color-regular: #d1d1d6;
-  --el-text-color-secondary: #a1a1a6;
-  --el-text-color-placeholder: #6e6e73;
-  --el-border-radius-base: 10px;
+  --el-bg-color: #131e34;
+  --el-bg-color-page: #0d1526;
+  --el-bg-color-overlay: #131e34;
+  --el-fill-color-blank: #0f192d;
+  --el-fill-color-light: #182540;
+  --el-fill-color-lighter: #1d2c4b;
+  --el-border-color: rgba(228, 190, 116, 0.24);
+  --el-border-color-light: rgba(228, 190, 116, 0.16);
+  --el-border-color-lighter: rgba(228, 190, 116, 0.1);
+  --el-border-color-hover: rgba(228, 190, 116, 0.42);
+  --el-text-color-primary: #f2f0e6;
+  --el-text-color-regular: #d8deea;
+  --el-text-color-secondary: #a6b5ce;
+  --el-text-color-placeholder: #7c8fac;
+  --el-border-radius-base: 6px;
   --el-border-radius-round: 9999px;
 }
 
 html[data-theme="light"] {
   color-scheme: light;
 
-  /* Apple Light Paper surface ladder */
-  --tavern-bg-base: #ffffff;
-  --tavern-bg-sidebar: #f5f5f7;
-  --tavern-bg-inspector: #f5f5f7;
-  --tavern-bg-elevated: #f5f5f7;
-  --tavern-bg-hover: #ebebf0;
-  --tavern-bg-input: #f2f2f7;
-  --tavern-bg-overlay: rgba(255, 255, 255, 0.86);
-  --tavern-bg-pill: rgba(0, 0, 0, 0.045);
+  /* Celestial Star Atlas — Antique Engraved Chart Paper */
+  --tavern-bg-base: #f6f1e5;
+  --tavern-bg-sidebar: #ece5d5;
+  --tavern-bg-inspector: #efe8d8;
+  --tavern-bg-elevated: #fcf9f2;
+  --tavern-bg-hover: #e6dec9;
+  --tavern-bg-input: #f2ece0;
+  --tavern-bg-overlay: rgba(252, 249, 242, 0.94);
+  --tavern-bg-pill: rgba(20, 30, 51, 0.055);
 
   /* Compatibility aliases */
-  --tavern-surface: #f5f5f7;
+  --tavern-surface: #fcf9f2;
   --tavern-surface-strong: #ffffff;
-  --tavern-surface-hover: #ebebf0;
-  --tavern-sidebar: #f5f5f7;
+  --tavern-surface-hover: #e6dec9;
+  --tavern-sidebar: #ece5d5;
 
-  /* Hairlines & borders */
-  --tavern-border-subtle: rgba(0, 0, 0, 0.08);
-  --tavern-border: rgba(0, 0, 0, 0.13);
-  --tavern-border-strong: rgba(0, 0, 0, 0.22);
+  /* Engraved ink & brass hairlines */
+  --tavern-border-subtle: rgba(20, 30, 51, 0.13);
+  --tavern-border: rgba(154, 107, 26, 0.30);
+  --tavern-border-strong: rgba(154, 107, 26, 0.52);
 
-  /* Crisp editorial typography */
-  --tavern-text-primary: #1d1d1f;
-  --tavern-text-secondary: #6e6e73;
-  --tavern-text-muted: #86868b;
+  /* Deep astronomical navy ink */
+  --tavern-text-primary: #141e33;
+  --tavern-text-secondary: #41506b;
+  --tavern-text-muted: #5d6c87;
 
-  /* Restrained Chronicle Warm Gold (Light Paper calibrated for ≥4.5:1 contrast) */
-  --tavern-accent: #a6751e;
-  --tavern-accent-bright: #8a5e12;
-  --tavern-accent-hover: #916415;
-  --tavern-accent-soft: rgba(166, 117, 30, 0.11);
-  --tavern-accent-border: rgba(166, 117, 30, 0.28);
-  --tavern-accent-ink: #ffffff;
+  /* Engraved Antique Gold (>=4.6:1 contrast on light paper) */
+  --tavern-accent: #9a6816;
+  --tavern-accent-bright: #7d520e;
+  --tavern-accent-hover: #865910;
+  --tavern-accent-soft: rgba(154, 104, 22, 0.11);
+  --tavern-accent-border: rgba(154, 104, 22, 0.34);
+  --tavern-accent-ink: #fcf9f2;
 
-  /* Apple semantic feedback colors (Light) */
-  --tavern-positive: #248a3d;
-  --tavern-positive-soft: rgba(36, 138, 61, 0.10);
-  --tavern-positive-border: rgba(36, 138, 61, 0.25);
-  --tavern-negative: #d70015;
-  --tavern-negative-soft: rgba(215, 0, 21, 0.09);
-  --tavern-negative-border: rgba(215, 0, 21, 0.24);
+  /* Cinnabar Reticle (Light Paper) */
+  --tavern-ember: #be4126;
+  --tavern-ember-hover: #a8361e;
+  --tavern-ember-soft: rgba(190, 65, 38, 0.10);
+  --tavern-ember-border: rgba(190, 65, 38, 0.36);
+  --tavern-ember-ink: #fcf9f2;
 
-  /* Depth */
-  --tavern-shadow: 0 18px 48px rgba(0, 0, 0, 0.10);
-  --tavern-shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.06);
+  /* Semantic state feedback */
+  --tavern-positive: #1f7a4d;
+  --tavern-positive-soft: rgba(31, 122, 77, 0.10);
+  --tavern-positive-border: rgba(31, 122, 77, 0.28);
+  --tavern-negative: #c42b2b;
+  --tavern-negative-soft: rgba(196, 43, 43, 0.09);
+  --tavern-negative-border: rgba(196, 43, 43, 0.28);
 
-  /* Element Plus Light convergence */
-  --el-color-primary: #a6751e;
-  --el-color-primary-light-3: #bc8e3d;
-  --el-color-primary-light-5: #cea967;
-  --el-color-primary-light-7: #e1c89a;
-  --el-color-primary-light-9: rgba(166, 117, 30, 0.10);
-  --el-color-primary-dark-2: #8a5e12;
-  --el-color-success: #248a3d;
-  --el-color-danger: #d70015;
+  --tavern-grid-line: rgba(20, 30, 51, 0.045);
+  --tavern-shadow: 0 18px 44px rgba(20, 30, 51, 0.11);
+  --tavern-shadow-sm: 0 4px 14px rgba(20, 30, 51, 0.07);
 
-  --el-bg-color: #ffffff;
-  --el-bg-color-page: #ffffff;
-  --el-bg-color-overlay: #ffffff;
-  --el-fill-color-blank: #f2f2f7;
-  --el-fill-color-light: #ebebf0;
-  --el-fill-color-lighter: #f5f5f7;
-  --el-border-color: rgba(0, 0, 0, 0.12);
-  --el-border-color-light: rgba(0, 0, 0, 0.08);
-  --el-border-color-lighter: rgba(0, 0, 0, 0.05);
-  --el-border-color-hover: rgba(0, 0, 0, 0.24);
-  --el-text-color-primary: #1d1d1f;
-  --el-text-color-regular: #3a3a3c;
-  --el-text-color-secondary: #6e6e73;
-  --el-text-color-placeholder: #86868b;
-  --el-border-radius-base: 10px;
+  /* Element Plus Light Atlas convergence */
+  --el-color-primary: #9a6816;
+  --el-color-primary-light-3: #b07f2e;
+  --el-color-primary-light-5: #c69a4f;
+  --el-color-primary-light-7: #dcb97b;
+  --el-color-primary-light-9: rgba(154, 104, 22, 0.10);
+  --el-color-primary-dark-2: #7d520e;
+  --el-color-success: #1f7a4d;
+  --el-color-danger: #c42b2b;
+
+  --el-bg-color: #fcf9f2;
+  --el-bg-color-page: #f6f1e5;
+  --el-bg-color-overlay: #fcf9f2;
+  --el-fill-color-blank: #f2ece0;
+  --el-fill-color-light: #e6dec9;
+  --el-fill-color-lighter: #ece5d5;
+  --el-border-color: rgba(20, 30, 51, 0.16);
+  --el-border-color-light: rgba(20, 30, 51, 0.11);
+  --el-border-color-lighter: rgba(20, 30, 51, 0.07);
+  --el-border-color-hover: rgba(154, 104, 22, 0.45);
+  --el-text-color-primary: #141e33;
+  --el-text-color-regular: #2b3852;
+  --el-text-color-secondary: #41506b;
+  --el-text-color-placeholder: #5d6c87;
+  --el-border-radius-base: 6px;
   --el-border-radius-round: 9999px;
 }
 
@@ -167,15 +188,14 @@ body,
   min-height: 100%;
   margin: 0;
   padding: 0;
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC",
-    "Hiragino Sans GB", "Helvetica Neue", sans-serif;
+  font-family: var(--tavern-font-sans);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
   background-color: var(--tavern-bg-base);
   color: var(--tavern-text-primary);
   caret-color: var(--tavern-accent);
-  transition: background-color 200ms var(--tavern-ease), color 200ms var(--tavern-ease);
+  transition: background-color 220ms var(--tavern-ease), color 220ms var(--tavern-ease);
 }
 
 ::selection {
@@ -187,7 +207,110 @@ body,
   font-variant-numeric: tabular-nums;
 }
 
-/* De-glassed solid surfaces (eliminates glass card ocean fatigue) */
+/* =========================================================
+   Celestial Star Atlas Shared Vocabularies
+   ========================================================= */
+
+.atlas-display {
+  font-family: var(--tavern-font-display);
+  text-wrap: balance;
+}
+
+.atlas-serif-italic {
+  font-family: "Spectral", "Noto Serif SC", Georgia, serif;
+  font-style: italic;
+}
+
+.atlas-mono {
+  font-family: var(--tavern-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle Celestial Observatory Ambient Ground */
+.atlas-canvas {
+  background-color: var(--tavern-bg-base);
+  background-image: radial-gradient(
+    ellipse 85% 48% at 74% 0%,
+    rgba(228, 190, 116, 0.065) 0%,
+    transparent 64%
+  );
+}
+
+html[data-theme="light"] .atlas-canvas {
+  background-image: radial-gradient(
+    ellipse 85% 48% at 74% 0%,
+    rgba(154, 104, 22, 0.055) 0%,
+    transparent 64%
+  );
+}
+
+/* Celestial Plate Surface (sharp 6px archival chart framing) */
+.atlas-plate {
+  background: var(--tavern-bg-elevated);
+  border: 1px solid var(--tavern-border-subtle);
+  border-radius: 6px;
+  transition: border-color 180ms var(--tavern-ease), background-color 180ms var(--tavern-ease),
+    box-shadow 180ms var(--tavern-ease);
+}
+
+.atlas-plate:hover {
+  border-color: var(--tavern-border);
+}
+
+/* Hairline Coordinate Rule with Center Diamond Marker */
+.atlas-rule {
+  position: relative;
+  height: 1px;
+  background: var(--tavern-border-subtle);
+}
+
+/* Magnitude Star-Dot & Reticle */
+.atlas-mag-dot {
+  display: inline-block;
+  border-radius: 9999px;
+  background: var(--tavern-text-muted);
+  opacity: 0.45;
+  transition: transform 200ms var(--tavern-ease), background-color 200ms var(--tavern-ease),
+    opacity 200ms var(--tavern-ease);
+}
+
+.atlas-mag-dot.is-lit {
+  background: var(--tavern-accent);
+  opacity: 1;
+}
+
+.atlas-mag-dot.is-active {
+  background: var(--tavern-ember);
+  opacity: 1;
+  box-shadow: 0 0 0 3px var(--tavern-ember-soft);
+}
+
+/* Primary Ember Action Button (Star Atlas Signature CTA) */
+.atlas-btn-ember {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 6px;
+  border: 1px solid var(--tavern-ember-border);
+  background: var(--tavern-ember);
+  color: var(--tavern-ember-ink);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 180ms var(--tavern-ease), border-color 180ms var(--tavern-ease),
+    transform 180ms var(--tavern-ease);
+}
+
+.atlas-btn-ember:hover:not(:disabled) {
+  background: var(--tavern-ember-hover);
+}
+
+.atlas-btn-ember:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* Solid surfaces (compatible with existing components) */
 .tavern-glass,
 .tavern-glass-soft {
   background: var(--tavern-bg-elevated);
@@ -195,11 +318,11 @@ body,
   box-shadow: none;
 }
 
-/* Reserved frosted glass ONLY for floating overlays, top bars, popovers & dialogs */
+/* Frosted overlay strictly for floating popovers, top bars & dialogs */
 .tavern-floating-glass {
   background: var(--tavern-bg-overlay);
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
   border: 1px solid var(--tavern-border-subtle);
 }
 
@@ -252,11 +375,11 @@ body,
   border: 1px solid var(--tavern-border);
 }
 
-/* macOS System Settings Grouped Inset List */
+/* Star Atlas Grouped Plate List (replaces Apple inset group) */
 .apple-inset-group {
   background: var(--tavern-bg-elevated);
-  border: 1px solid var(--tavern-border-subtle);
-  border-radius: 16px;
+  border: 1px solid var(--tavern-border);
+  border-radius: 8px;
   overflow: hidden;
 }
 
@@ -269,34 +392,34 @@ body,
   content: "";
   position: absolute;
   top: 0;
-  left: 20px;
-  right: 20px;
+  left: 18px;
+  right: 18px;
   height: 1px;
   background: var(--tavern-border-subtle);
 }
 
-/* Apple Segmented Control */
+/* Star Atlas Segmented Switch */
 .apple-segmented {
   display: inline-flex;
   align-items: center;
   padding: 3px;
-  border-radius: 11px;
-  background: var(--tavern-bg-elevated);
+  border-radius: 6px;
+  background: var(--tavern-bg-input);
   border: 1px solid var(--tavern-border-subtle);
 }
 
 .apple-segmented-btn {
   position: relative;
-  border: 0;
-  border-radius: 8px;
-  padding: 7px 16px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 6px 15px;
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
   background: transparent;
   color: var(--tavern-text-secondary);
   transition: color 180ms var(--tavern-ease), background-color 180ms var(--tavern-ease),
-    box-shadow 180ms var(--tavern-ease);
+    border-color 180ms var(--tavern-ease);
 }
 
 .apple-segmented-btn:hover {
@@ -304,28 +427,22 @@ body,
 }
 
 .apple-segmented-btn.is-active {
-  background: var(--tavern-bg-hover);
-  color: var(--tavern-text-primary);
+  background: var(--tavern-accent-soft);
+  border-color: var(--tavern-accent-border);
+  color: var(--tavern-accent);
   font-weight: 600;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.24);
-}
-
-html[data-theme="light"] .apple-segmented-btn.is-active {
-  background: #ffffff;
-  color: var(--tavern-text-primary);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.04);
 }
 
 /* =========================================================
-   Deep Element Plus Visual Convergence (Apple Pro / macOS)
+   Deep Element Plus Visual Convergence (Star Atlas)
    ========================================================= */
 
 .el-dialog {
   background: var(--tavern-bg-overlay) !important;
-  backdrop-filter: blur(28px) saturate(180%);
-  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
   border: 1px solid var(--tavern-border) !important;
-  border-radius: 18px !important;
+  border-radius: 8px !important;
   box-shadow: var(--tavern-shadow) !important;
   padding: 22px 24px !important;
 }
@@ -333,51 +450,55 @@ html[data-theme="light"] .apple-segmented-btn.is-active {
 .el-dialog__header {
   padding: 0 0 14px 0 !important;
   margin-right: 0 !important;
+  border-bottom: 1px solid var(--tavern-border-subtle);
 }
 
 .el-dialog__title {
-  font-size: 17px !important;
-  font-weight: 600 !important;
-  letter-spacing: -0.015em;
-  color: var(--tavern-text-primary) !important;
+  font-family: var(--tavern-font-display) !important;
+  font-size: 18px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.01em;
+  color: var(--tavern-accent) !important;
 }
 
 .el-dialog__body {
-  padding: 4px 0 8px 0 !important;
+  padding: 16px 0 8px 0 !important;
   color: var(--tavern-text-primary) !important;
 }
 
 .el-dialog__footer {
-  padding: 16px 0 0 0 !important;
+  padding: 14px 0 0 0 !important;
+  border-top: 1px solid var(--tavern-border-subtle);
 }
 
 .el-overlay {
-  background-color: rgba(0, 0, 0, 0.56) !important;
+  background-color: rgba(5, 9, 18, 0.68) !important;
   backdrop-filter: blur(4px);
 }
 
 html[data-theme="light"] .el-overlay {
-  background-color: rgba(0, 0, 0, 0.28) !important;
+  background-color: rgba(20, 30, 51, 0.34) !important;
 }
 
 .el-message-box {
   background: var(--tavern-bg-overlay) !important;
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
   border: 1px solid var(--tavern-border) !important;
-  border-radius: 16px !important;
+  border-radius: 8px !important;
   box-shadow: var(--tavern-shadow) !important;
   padding: 18px 20px !important;
 }
 
 .el-popper.is-light,
 .el-popover.el-popper,
-.el-select__popper.el-popper {
+.el-select__popper.el-popper,
+.el-dropdown__popper.el-popper {
   background: var(--tavern-bg-overlay) !important;
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
   border: 1px solid var(--tavern-border) !important;
-  border-radius: 14px !important;
+  border-radius: 8px !important;
   box-shadow: var(--tavern-shadow-sm) !important;
 }
 
@@ -386,11 +507,20 @@ html[data-theme="light"] .el-overlay {
   border-color: var(--tavern-border) !important;
 }
 
-/* Inputs & Textareas (Apple filled style) */
+.el-dropdown-menu {
+  background: transparent !important;
+}
+
+.el-dropdown-menu__item:not(.is-disabled):hover {
+  background: var(--tavern-bg-hover) !important;
+  color: var(--tavern-accent) !important;
+}
+
+/* Inputs & Textareas (Precision Coordinate Field) */
 .el-input__wrapper,
 .el-select__wrapper {
   background-color: var(--tavern-bg-input) !important;
-  border-radius: 10px !important;
+  border-radius: 6px !important;
   box-shadow: 0 0 0 1px var(--tavern-border-subtle) inset !important;
   transition: box-shadow 180ms var(--tavern-ease), background-color 180ms var(--tavern-ease) !important;
 }
@@ -407,7 +537,7 @@ html[data-theme="light"] .el-overlay {
 
 .el-textarea__inner {
   background-color: var(--tavern-bg-input) !important;
-  border-radius: 10px !important;
+  border-radius: 6px !important;
   box-shadow: 0 0 0 1px var(--tavern-border-subtle) inset !important;
   color: var(--tavern-text-primary) !important;
   transition: box-shadow 180ms var(--tavern-ease) !important;
@@ -431,13 +561,13 @@ html[data-theme="light"] .el-overlay {
 
 /* Buttons */
 .el-button {
-  border-radius: 10px !important;
+  border-radius: 6px !important;
   font-weight: 500;
   transition: all 180ms var(--tavern-ease) !important;
 }
 
 .el-button.is-round {
-  border-radius: 9999px !important;
+  border-radius: 6px !important;
 }
 
 .el-button--default {
@@ -446,18 +576,21 @@ html[data-theme="light"] .el-overlay {
   --el-button-text-color: var(--tavern-text-primary);
   --el-button-hover-bg-color: var(--tavern-bg-hover);
   --el-button-hover-border-color: var(--tavern-border-strong);
-  --el-button-hover-text-color: var(--tavern-text-primary);
+  --el-button-hover-text-color: var(--tavern-accent);
 }
 
 .el-button--primary {
-  --el-button-bg-color: var(--tavern-accent);
-  --el-button-border-color: var(--tavern-accent);
-  --el-button-hover-bg-color: var(--tavern-accent-hover);
-  --el-button-hover-border-color: var(--tavern-accent-hover);
-  --el-button-active-bg-color: var(--tavern-accent-bright);
-  --el-button-active-border-color: var(--tavern-accent-bright);
-  --el-button-text-color: var(--tavern-accent-ink);
-  --el-button-hover-text-color: var(--tavern-accent-ink);
+  --el-button-bg-color: var(--tavern-ember);
+  --el-button-border-color: var(--tavern-ember-border);
+  --el-button-hover-bg-color: var(--tavern-ember-hover);
+  --el-button-hover-border-color: var(--tavern-ember-hover);
+  --el-button-active-bg-color: var(--tavern-ember);
+  --el-button-active-border-color: var(--tavern-ember);
+  --el-button-text-color: var(--tavern-ember-ink);
+  --el-button-hover-text-color: var(--tavern-ember-ink);
+  --el-button-disabled-bg-color: var(--tavern-ember-soft);
+  --el-button-disabled-border-color: var(--tavern-ember-border);
+  --el-button-disabled-text-color: var(--tavern-text-secondary);
   font-weight: 600;
 }
 
@@ -492,7 +625,7 @@ textarea:focus-visible {
   outline-offset: 2px;
 }
 
-/* Neutral hairline scrollbars */
+/* Hairline celestial scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -503,10 +636,18 @@ textarea:focus-visible {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(142, 142, 147, 0.28);
-  border-radius: 9999px;
+  background: rgba(228, 190, 116, 0.24);
+  border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(142, 142, 147, 0.48);
+  background: rgba(228, 190, 116, 0.44);
+}
+
+html[data-theme="light"] ::-webkit-scrollbar-thumb {
+  background: rgba(154, 104, 22, 0.28);
+}
+
+html[data-theme="light"] ::-webkit-scrollbar-thumb:hover {
+  background: rgba(154, 104, 22, 0.48);
 }

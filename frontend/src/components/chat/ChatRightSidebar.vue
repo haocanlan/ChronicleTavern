@@ -180,28 +180,28 @@ function formatDelta(val: number): string {
           <!-- Bottom Readability Scrim -->
           <div
             class="absolute inset-x-0 bottom-0 h-24 pointer-events-none"
-            style="background: linear-gradient(to top, rgba(10, 10, 12, 0.92) 0%, rgba(10, 10, 12, 0.35) 55%, transparent 100%)"
+            style="background: linear-gradient(to top, rgba(9, 16, 30, 0.94) 0%, rgba(9, 16, 30, 0.42) 56%, transparent 100%)"
           />
 
-          <!-- Bottom Overlay Row: Name (Left) + Frosted Mood Pill (Right, NO animate-pulse) -->
+          <!-- Bottom Overlay Row: Display Serif Name + Celestial Mood Tag -->
           <div class="absolute inset-x-0 bottom-0 px-4 pb-3.5 pt-2 flex items-end justify-between gap-2">
             <div class="min-w-0">
-              <div class="text-[16px] font-semibold tracking-[-0.015em] truncate text-[#f5f5f7]">
+              <div class="atlas-display text-[17px] font-bold tracking-[0.02em] truncate text-[#f2f0e6]">
                 {{ characterDisplayName }}
               </div>
-              <div class="text-[11px] text-[#a1a1a6] mt-0.5">
+              <div class="atlas-mono text-[11px] text-[#a6b5ce] mt-0.5">
                 {{ rpgModeLabel }}
               </div>
             </div>
 
             <div
               v-if="rpgEnabled"
-              class="px-2.5 py-1 rounded-full text-[11px] font-medium flex items-center gap-1.5 shrink-0 transition-colors duration-300"
+              class="px-2.5 py-1 rounded-[4px] text-[11px] font-medium flex items-center gap-1.5 shrink-0 transition-colors duration-300"
               :style="{
-                background: 'rgba(18, 18, 20, 0.68)',
-                backdropFilter: 'blur(16px) saturate(160%)',
-                WebkitBackdropFilter: 'blur(16px) saturate(160%)',
-                color: '#f5f5f7',
+                background: 'rgba(9, 16, 30, 0.78)',
+                backdropFilter: 'blur(12px)',
+                WebkitBackdropFilter: 'blur(12px)',
+                color: '#f2f0e6',
                 border: `1px solid ${emotionMeta.borderColor}`
               }"
               data-testid="right-panel-emotion-badge"
@@ -216,24 +216,30 @@ function formatDelta(val: number): string {
         </div>
       </section>
 
-      <!-- LAYER 2: Pinned 「本局小目标」 Warm-Gold Left-Bar Focus Block -->
+      <!-- LAYER 2: Pinned 「本局小目标」 Coordinate Plate Block -->
       <section
         class="px-4 py-4 border-t"
         style="border-color: var(--tavern-border-subtle)"
         data-testid="right-panel-story-goal"
       >
         <div
-          class="pl-3 space-y-1"
-          style="border-left: 2.5px solid var(--tavern-accent)"
+          class="rounded-[6px] p-3.5 border space-y-1.5"
+          style="
+            background: var(--tavern-bg-input);
+            border-color: var(--tavern-border-subtle);
+          "
         >
           <div
-            class="text-[11px] font-semibold tracking-[0.04em]"
+            class="flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.06em]"
             style="color: var(--tavern-accent)"
           >
-            本局小目标
+            <svg viewBox="0 0 16 16" class="w-3.5 h-3.5 shrink-0" fill="currentColor" aria-hidden="true">
+              <path d="M8 1l1.7 4.7L14.5 7.5 9.7 9.3 8 14l-1.7-4.7-4.8-1.8 4.8-1.8L8 1z" />
+            </svg>
+            <span>本局小目标</span>
           </div>
           <p
-            class="text-[13px] leading-[1.55] m-0 font-medium"
+            class="text-[13px] leading-[1.58] m-0 font-medium"
             style="color: var(--tavern-text-primary)"
           >
             {{ character?.storyGoal || '在 8–15 轮互动中自由探索并推进本局短剧情。' }}
@@ -312,13 +318,13 @@ function formatDelta(val: number): string {
                 </div>
               </div>
 
-              <!-- 6px Apple Health-style sleek progress track -->
+              <!-- Precision Star Atlas Coordinate Track -->
               <div
-                class="h-[6px] w-full rounded-full overflow-hidden"
+                class="h-[5px] w-full rounded-[2px] overflow-hidden"
                 style="background: var(--tavern-bg-pill)"
               >
                 <div
-                  class="h-full rounded-full transition-[width] duration-500 ease-out"
+                  class="h-full rounded-[2px] transition-[width] duration-500 ease-out"
                   :style="{
                     width: `${stat.percent}%`,
                     background: stat.isDangerStat
@@ -375,8 +381,8 @@ function formatDelta(val: number): string {
               :style="
                 item.isActive
                   ? {
-                      background: 'var(--tavern-accent)',
-                      boxShadow: '0 0 0 3px var(--tavern-accent-soft)'
+                      background: 'var(--tavern-ember)',
+                      border: '1.5px solid var(--tavern-accent)'
                     }
                   : {
                       background: 'transparent',

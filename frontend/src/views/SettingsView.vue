@@ -202,12 +202,15 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="max-w-[760px] mx-auto space-y-7 pb-10">
-    <!-- Page Header + Apple Segmented Control -->
-    <header class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+  <div class="max-w-[780px] mx-auto space-y-7 pb-10">
+    <!-- Star Atlas Settings Header + Segmented Tabs -->
+    <header
+      class="pb-5 border-b flex flex-col sm:flex-row sm:items-end justify-between gap-4"
+      style="border-color: var(--tavern-border)"
+    >
       <h1
-        class="text-[28px] font-semibold tracking-[-0.025em] m-0"
-        style="color: var(--tavern-text-primary)"
+        class="atlas-display text-[30px] font-bold tracking-[0.01em] leading-none m-0"
+        style="color: var(--tavern-accent)"
       >
         设置
       </h1>
@@ -283,8 +286,12 @@ onMounted(() => {
         class="apple-inset-group px-6 py-12 text-center space-y-4"
       >
         <div
-          class="w-12 h-12 mx-auto rounded-2xl flex items-center justify-center"
-          style="background: var(--tavern-accent-soft); color: var(--tavern-accent)"
+          class="w-12 h-12 mx-auto rounded-full border flex items-center justify-center"
+          style="
+            background: var(--tavern-accent-soft);
+            border-color: var(--tavern-accent-border);
+            color: var(--tavern-accent);
+          "
         >
           <el-icon :size="22"><Avatar /></el-icon>
         </div>

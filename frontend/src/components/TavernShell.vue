@@ -80,38 +80,46 @@ function handleLogout() {
         ? 'h-screen overflow-hidden flex flex-col lg:flex-row'
         : route.meta.fixedViewport
           ? 'min-h-screen lg:h-screen lg:overflow-hidden flex flex-col lg:flex-row'
-          : 'min-h-screen flex flex-col lg:flex-row'
+          : 'min-h-screen flex flex-col lg:flex-row atlas-canvas'
     "
-    style="background: var(--tavern-bg-base)"
+    style="background-color: var(--tavern-bg-base)"
   >
-    <!-- Mobile Compact Bar (< lg only, hidden on desktop) -->
+    <!-- Mobile Compact Bar (< lg only) -->
     <header
       v-if="!hideSidebar"
-      class="lg:hidden sticky top-0 z-30 h-13 px-4 flex items-center justify-between border-b shrink-0 tavern-floating-glass"
-      style="border-color: var(--tavern-border-subtle)"
+      class="lg:hidden sticky top-0 z-30 h-14 px-4 flex items-center justify-between border-b shrink-0 tavern-floating-glass"
+      style="border-color: var(--tavern-border)"
     >
-      <div class="flex items-center gap-2.5">
+      <div class="flex items-center gap-3">
         <button
           type="button"
-          class="w-8 h-8 rounded-lg border-0 flex items-center justify-center cursor-pointer transition-colors"
-          style="background: var(--tavern-bg-pill); color: var(--tavern-text-primary)"
+          class="w-8 h-8 rounded-[6px] border flex items-center justify-center cursor-pointer transition-colors"
+          style="
+            background: var(--tavern-bg-elevated);
+            border-color: var(--tavern-border-subtle);
+            color: var(--tavern-text-primary);
+          "
           aria-label="打开导航菜单"
           @click="mobileNavOpen = true"
         >
           <el-icon :size="16"><Menu /></el-icon>
         </button>
-        <div class="flex items-center gap-2">
+
+        <div class="flex items-center gap-2.5">
           <span
-            class="w-6 h-6 rounded-md flex items-center justify-center shrink-0"
-            style="background: var(--tavern-accent-soft); color: var(--tavern-accent)"
+            class="w-7 h-7 rounded-full flex items-center justify-center shrink-0 border"
+            style="
+              border-color: var(--tavern-ember-border);
+              background: var(--tavern-ember-soft);
+            "
           >
-            <svg viewBox="0 0 24 24" class="w-3.5 h-3.5" fill="currentColor" aria-hidden="true">
-              <path
-                d="M12 2L14.5 7H17a1 1 0 0 1 1 1v2h-1.2l-.6 8.2A2.8 2.8 0 0 1 13.4 21h-2.8a2.8 2.8 0 0 1-2.8-2.8L7.2 10H6V8a1 1 0 0 1 1-1h2.5L12 2zm0 7a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"
-              />
+            <svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true" style="color: var(--tavern-accent)">
+              <circle cx="12" cy="12" r="8.5" />
+              <path d="M12 2.5v19M2.5 12h19" />
+              <circle cx="12" cy="12" r="2.2" fill="var(--tavern-ember)" stroke="none" />
             </svg>
           </span>
-          <span class="text-sm font-semibold tracking-tight" style="color: var(--tavern-text-primary)">
+          <span class="atlas-display text-[15px] font-bold tracking-[0.04em]" style="color: var(--tavern-accent)">
             编年史酒馆
           </span>
         </div>
@@ -119,9 +127,13 @@ function handleLogout() {
 
       <button
         type="button"
-        class="w-8 h-8 rounded-lg border-0 flex items-center justify-center cursor-pointer transition-colors"
-        style="background: var(--tavern-bg-pill); color: var(--tavern-text-secondary)"
-        :title="themeStore.theme === 'dark' ? '切换日间纸韵' : '切换夜间剧场'"
+        class="w-8 h-8 rounded-[6px] border flex items-center justify-center cursor-pointer transition-colors"
+        style="
+          background: var(--tavern-bg-elevated);
+          border-color: var(--tavern-border-subtle);
+          color: var(--tavern-accent);
+        "
+        :title="themeStore.theme === 'dark' ? '切换古纸日间星图' : '切换深夜观测星图'"
         @click="themeStore.toggleTheme()"
       >
         <el-icon :size="15">
@@ -138,52 +150,64 @@ function handleLogout() {
       @click="mobileNavOpen = false"
     />
 
-    <!-- macOS-Style Minimal Collapsible Left Sidebar -->
+    <!-- Celestial Observatory Collapsible Left Rail -->
     <aside
       v-if="!hideSidebar"
       class="fixed inset-y-0 left-0 z-50 flex flex-col border-r shrink-0 transition-[width,transform] duration-200 ease-out lg:sticky lg:top-0 lg:h-screen lg:translate-x-0"
       :class="[
-        mobileNavOpen ? 'translate-x-0 w-[228px]' : '-translate-x-full w-[228px]',
-        sidebarCollapsed ? 'lg:w-[68px]' : 'lg:w-[228px]'
+        mobileNavOpen ? 'translate-x-0 w-[236px]' : '-translate-x-full w-[236px]',
+        sidebarCollapsed ? 'lg:w-[68px]' : 'lg:w-[236px]'
       ]"
-      style="background: var(--tavern-bg-sidebar); border-color: var(--tavern-border-subtle)"
+      style="background: var(--tavern-bg-sidebar); border-color: var(--tavern-border)"
       data-testid="global-nav-sidebar"
     >
-      <!-- Sidebar Top: Brand Micro-mark + Collapse Toggle -->
+      <!-- Sidebar Top: Astrolabe Compass Mark + Collapse Toggle -->
       <div
-        class="h-14 px-3.5 flex items-center shrink-0"
+        class="h-16 px-4 flex items-center border-b shrink-0"
         :class="sidebarCollapsed ? 'lg:justify-center lg:px-2' : 'justify-between'"
+        style="border-color: var(--tavern-border-subtle)"
       >
         <button
           type="button"
-          class="flex items-center gap-2.5 bg-transparent border-0 p-1 rounded-lg cursor-pointer min-w-0"
+          class="flex items-center gap-3 bg-transparent border-0 p-1 rounded-[6px] cursor-pointer min-w-0 text-left"
           :title="sidebarCollapsed ? '展开侧边栏' : '返回我的剧本'"
           data-testid="sidebar-brand-btn"
           @click="sidebarCollapsed ? toggleSidebarCollapse() : navigateTo('/characters')"
         >
           <span
-            class="w-7 h-7 rounded-lg flex items-center justify-center shrink-0"
-            style="background: var(--tavern-accent-soft); color: var(--tavern-accent)"
+            class="w-8 h-8 rounded-full flex items-center justify-center shrink-0 border"
+            style="
+              border-color: var(--tavern-ember-border);
+              background: var(--tavern-ember-soft);
+            "
           >
-            <svg viewBox="0 0 24 24" class="w-4 h-4" fill="currentColor" aria-hidden="true">
-              <path
-                d="M12 2L14.5 7H17a1 1 0 0 1 1 1v2h-1.2l-.6 8.2A2.8 2.8 0 0 1 13.4 21h-2.8a2.8 2.8 0 0 1-2.8-2.8L7.2 10H6V8a1 1 0 0 1 1-1h2.5L12 2zm0 7a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"
-              />
+            <svg viewBox="0 0 24 24" class="w-[18px] h-[18px]" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true" style="color: var(--tavern-accent)">
+              <circle cx="12" cy="12" r="8.5" />
+              <path d="M12 2v20M2 12h20" />
+              <path d="M6.2 6.2l2.3 2.3M15.5 15.5l2.3 2.3M17.8 6.2l-2.3 2.3M8.5 15.5l-2.3 2.3" opacity="0.55" />
+              <circle cx="12" cy="12" r="2.3" fill="var(--tavern-ember)" stroke="none" />
             </svg>
           </span>
-          <span
-            v-show="!sidebarCollapsed"
-            class="text-[14px] font-semibold tracking-[-0.015em] truncate"
-            style="color: var(--tavern-text-primary)"
-          >
-            编年史酒馆
-          </span>
+          <div v-show="!sidebarCollapsed" class="min-w-0">
+            <div
+              class="atlas-display text-[15.5px] font-bold tracking-[0.05em] truncate leading-tight"
+              style="color: var(--tavern-accent)"
+            >
+              编年史酒馆
+            </div>
+            <div
+              class="atlas-serif-italic text-[11px] truncate leading-tight mt-0.5"
+              style="color: var(--tavern-text-muted)"
+            >
+              ChronicleTavern
+            </div>
+          </div>
         </button>
 
         <button
           v-show="!sidebarCollapsed"
           type="button"
-          class="hidden lg:flex w-7 h-7 rounded-lg border-0 bg-transparent items-center justify-center cursor-pointer transition-colors hover:bg-[var(--tavern-bg-hover)]"
+          class="hidden lg:flex w-7 h-7 rounded-[6px] border border-transparent bg-transparent items-center justify-center cursor-pointer transition-colors hover:bg-[var(--tavern-bg-hover)] hover:border-[var(--tavern-border-subtle)]"
           style="color: var(--tavern-text-muted)"
           title="收起侧边栏"
           data-testid="sidebar-collapse-btn"
@@ -193,9 +217,9 @@ function handleLogout() {
         </button>
       </div>
 
-      <!-- Sidebar Middle: Streamlined Single-Line Nav Items -->
+      <!-- Sidebar Middle: Constellation Index Navigation -->
       <nav
-        class="flex-1 overflow-y-auto px-2.5 py-2 flex flex-col gap-1"
+        class="flex-1 overflow-y-auto px-3 py-4 flex flex-col gap-1.5"
         aria-label="主导航"
       >
         <template v-for="item in navItems" :key="item.path">
@@ -204,7 +228,7 @@ function handleLogout() {
             :href="resolveNavHref(item.path)"
             target="_blank"
             rel="noopener noreferrer"
-            class="group flex items-center gap-2.5 h-9 px-2.5 rounded-lg no-underline transition-colors hover:bg-[var(--tavern-bg-hover)]"
+            class="group flex items-center gap-3 h-10 px-3 rounded-[6px] border border-transparent no-underline transition-colors hover:bg-[var(--tavern-bg-hover)] hover:border-[var(--tavern-border-subtle)]"
             :class="sidebarCollapsed ? 'lg:justify-center lg:px-0' : ''"
             :style="{ color: 'var(--tavern-text-secondary)' }"
             :title="sidebarCollapsed ? item.label : undefined"
@@ -224,7 +248,8 @@ function handleLogout() {
             <el-icon
               v-show="!sidebarCollapsed"
               :size="12"
-              class="shrink-0 opacity-0 group-hover:opacity-60 transition-opacity"
+              class="shrink-0 opacity-50 group-hover:opacity-100 transition-opacity"
+              style="color: var(--tavern-accent)"
               title="在新标签页打开"
             >
               <TopRight />
@@ -234,15 +259,16 @@ function handleLogout() {
           <button
             v-else
             type="button"
-            class="flex items-center gap-2.5 h-9 px-2.5 rounded-lg border-0 text-left cursor-pointer transition-colors"
+            class="group flex items-center gap-3 h-10 px-3 rounded-[6px] border text-left cursor-pointer transition-colors"
             :class="[
               sidebarCollapsed ? 'lg:justify-center lg:px-0' : '',
-              route.path === item.path ? '' : 'hover:bg-[var(--tavern-bg-hover)]'
+              route.path === item.path ? '' : 'border-transparent hover:bg-[var(--tavern-bg-hover)] hover:border-[var(--tavern-border-subtle)]'
             ]"
             :style="
               route.path === item.path
                 ? {
-                    background: 'var(--tavern-bg-hover)',
+                    background: 'var(--tavern-accent-soft)',
+                    borderColor: 'var(--tavern-accent-border)',
                     color: 'var(--tavern-text-primary)'
                   }
                 : {
@@ -268,7 +294,7 @@ function handleLogout() {
             </el-icon>
             <span
               v-show="!sidebarCollapsed"
-              class="text-[13.5px] truncate"
+              class="text-[13.5px] truncate flex-1"
               :class="route.path === item.path ? 'font-semibold' : 'font-medium'"
               :style="{
                 color:
@@ -279,19 +305,26 @@ function handleLogout() {
             >
               {{ item.label }}
             </span>
+            <!-- Signature Magnitude Star-Dot indicator -->
+            <span
+              v-show="!sidebarCollapsed"
+              class="atlas-mag-dot shrink-0"
+              :class="route.path === item.path ? 'w-2 h-2 is-active' : 'w-1.5 h-1.5'"
+              aria-hidden="true"
+            />
           </button>
         </template>
       </nav>
 
-      <!-- Sidebar Bottom Silent Utility Zone: Expand + Theme Toggle + User Popover -->
+      <!-- Sidebar Bottom Observatory Utility Zone -->
       <div
-        class="px-2.5 py-3 border-t flex flex-col gap-1 shrink-0"
+        class="px-3 py-3.5 border-t flex flex-col gap-1.5 shrink-0"
         style="border-color: var(--tavern-border-subtle)"
       >
         <button
           v-if="sidebarCollapsed"
           type="button"
-          class="hidden lg:flex items-center justify-center h-9 rounded-lg border-0 bg-transparent cursor-pointer transition-colors hover:bg-[var(--tavern-bg-hover)]"
+          class="hidden lg:flex items-center justify-center h-9 rounded-[6px] border border-transparent bg-transparent cursor-pointer transition-colors hover:bg-[var(--tavern-bg-hover)] hover:border-[var(--tavern-border-subtle)]"
           style="color: var(--tavern-text-muted)"
           title="展开侧边栏"
           data-testid="sidebar-expand-btn"
@@ -300,44 +333,57 @@ function handleLogout() {
           <el-icon :size="15"><Expand /></el-icon>
         </button>
 
-        <!-- Quiet Theme Switch -->
+        <!-- Theme Switch (Night Atlas / Antique Paper Atlas) -->
         <button
           type="button"
-          class="flex items-center gap-2.5 h-9 px-2.5 rounded-lg border-0 bg-transparent cursor-pointer transition-colors hover:bg-[var(--tavern-bg-hover)]"
-          :class="sidebarCollapsed ? 'lg:justify-center lg:px-0' : ''"
-          style="color: var(--tavern-text-secondary)"
-          :title="themeStore.theme === 'dark' ? '切换为日间纸韵' : '切换为夜间剧场'"
+          class="flex items-center gap-2.5 h-9 px-3 rounded-[6px] border cursor-pointer transition-colors hover:bg-[var(--tavern-bg-hover)]"
+          :class="sidebarCollapsed ? 'lg:justify-center lg:px-0' : 'justify-between'"
+          style="
+            background: var(--tavern-bg-elevated);
+            border-color: var(--tavern-border-subtle);
+            color: var(--tavern-text-secondary);
+          "
+          :title="themeStore.theme === 'dark' ? '切换为古纸星图' : '切换为深夜星图'"
           data-testid="theme-toggle-btn"
           @click="themeStore.toggleTheme()"
         >
-          <el-icon :size="15" class="shrink-0">
-            <Sunny v-if="themeStore.theme === 'dark'" />
-            <Moon v-else />
-          </el-icon>
-          <span v-show="!sidebarCollapsed" class="text-[13px] font-medium truncate">
-            {{ themeStore.theme === 'dark' ? '日间纸韵' : '夜间剧场' }}
+          <span class="flex items-center gap-2 min-w-0">
+            <el-icon :size="14" class="shrink-0" style="color: var(--tavern-accent)">
+              <Sunny v-if="themeStore.theme === 'dark'" />
+              <Moon v-else />
+            </el-icon>
+            <span v-show="!sidebarCollapsed" class="text-[12.5px] font-medium truncate">
+              {{ themeStore.theme === 'dark' ? '古纸星图' : '深夜星图' }}
+            </span>
+          </span>
+          <span
+            v-show="!sidebarCollapsed"
+            class="atlas-mono text-[10px] uppercase tracking-wider"
+            style="color: var(--tavern-text-muted)"
+          >
+            {{ themeStore.theme === 'dark' ? 'DAY' : 'NIGHT' }}
           </span>
         </button>
 
-        <!-- User Avatar Popover Menu -->
+        <!-- User Profile Popover Menu -->
         <el-popover
           v-model:visible="userPopoverOpen"
           placement="right-end"
-          :width="220"
+          :width="224"
           trigger="click"
           :offset="10"
         >
           <template #reference>
             <button
               type="button"
-              class="flex items-center gap-2.5 h-10 px-2 rounded-lg border-0 bg-transparent cursor-pointer transition-colors hover:bg-[var(--tavern-bg-hover)] text-left w-full"
+              class="flex items-center gap-2.5 h-11 px-2.5 rounded-[6px] border border-transparent bg-transparent cursor-pointer transition-colors hover:bg-[var(--tavern-bg-hover)] hover:border-[var(--tavern-border-subtle)] text-left w-full"
               :class="sidebarCollapsed ? 'lg:justify-center lg:px-0' : ''"
               data-testid="sidebar-user-trigger"
             >
               <div
                 class="w-7 h-7 rounded-full overflow-hidden shrink-0 flex items-center justify-center text-xs font-semibold border"
                 style="
-                  border-color: var(--tavern-border);
+                  border-color: var(--tavern-accent-border);
                   background: var(--tavern-bg-elevated);
                   color: var(--tavern-accent);
                 "
@@ -358,7 +404,7 @@ function handleLogout() {
                   {{ authStore.user?.nickname || authStore.user?.username }}
                 </div>
                 <div
-                  class="text-[11px] truncate leading-tight mt-0.5"
+                  class="atlas-mono text-[11px] truncate leading-tight mt-0.5"
                   style="color: var(--tavern-text-muted)"
                 >
                   @{{ authStore.user?.username }}
@@ -372,45 +418,45 @@ function handleLogout() {
               <div class="text-xs font-semibold truncate" style="color: var(--tavern-text-primary)">
                 {{ authStore.user?.nickname || authStore.user?.username }}
               </div>
-              <div class="text-[11px] truncate mt-0.5" style="color: var(--tavern-text-muted)">
+              <div class="atlas-mono text-[11px] truncate mt-0.5" style="color: var(--tavern-text-muted)">
                 @{{ authStore.user?.username }}
               </div>
             </div>
 
             <button
               type="button"
-              class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg border-0 bg-transparent text-xs font-medium cursor-pointer transition-colors hover:bg-[var(--tavern-bg-hover)] text-left"
+              class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-[6px] border-0 bg-transparent text-xs font-medium cursor-pointer transition-colors hover:bg-[var(--tavern-bg-hover)] text-left"
               style="color: var(--tavern-text-primary)"
               @click="openSettingsTab('models')"
             >
-              <el-icon :size="14" style="color: var(--tavern-text-secondary)"><Cpu /></el-icon>
+              <el-icon :size="14" style="color: var(--tavern-accent)"><Cpu /></el-icon>
               <span>模型配置</span>
             </button>
 
             <button
               type="button"
-              class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg border-0 bg-transparent text-xs font-medium cursor-pointer transition-colors hover:bg-[var(--tavern-bg-hover)] text-left"
+              class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-[6px] border-0 bg-transparent text-xs font-medium cursor-pointer transition-colors hover:bg-[var(--tavern-bg-hover)] text-left"
               style="color: var(--tavern-text-primary)"
               @click="openSettingsTab('personas')"
             >
-              <el-icon :size="14" style="color: var(--tavern-text-secondary)"><Avatar /></el-icon>
+              <el-icon :size="14" style="color: var(--tavern-accent)"><Avatar /></el-icon>
               <span>玩家人设</span>
             </button>
 
             <button
               type="button"
-              class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg border-0 bg-transparent text-xs font-medium cursor-pointer transition-colors hover:bg-[var(--tavern-bg-hover)] text-left"
+              class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-[6px] border-0 bg-transparent text-xs font-medium cursor-pointer transition-colors hover:bg-[var(--tavern-bg-hover)] text-left"
               style="color: var(--tavern-text-primary)"
               @click="openSettingsTab('profile')"
             >
-              <el-icon :size="14" style="color: var(--tavern-text-secondary)"><User /></el-icon>
+              <el-icon :size="14" style="color: var(--tavern-accent)"><User /></el-icon>
               <span>个人资料</span>
             </button>
 
             <div class="pt-1 border-t" style="border-color: var(--tavern-border-subtle)">
               <button
                 type="button"
-                class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg border-0 bg-transparent text-xs font-medium cursor-pointer transition-colors hover:bg-[var(--tavern-negative-soft)] text-left"
+                class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-[6px] border-0 bg-transparent text-xs font-medium cursor-pointer transition-colors hover:bg-[var(--tavern-negative-soft)] text-left"
                 style="color: var(--tavern-negative)"
                 data-testid="sidebar-logout-btn"
                 @click="handleLogout"

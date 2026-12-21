@@ -295,7 +295,7 @@ function handleSendSuggestion(item: ChatSuggestionItem) {
 function suggestionToneColor(tone: string): string {
   if (tone === 'advance') return 'var(--tavern-accent)'
   if (tone === 'gentle') return 'var(--tavern-positive)'
-  if (tone === 'twist') return '#bf5af2'
+  if (tone === 'twist') return 'var(--tavern-ember)'
   return 'var(--tavern-accent)'
 }
 
@@ -306,8 +306,8 @@ function formatStatDeltaValue(val: number): string {
 
 <template>
   <section
-    class="relative flex flex-col h-full min-h-0 overflow-hidden"
-    style="background: var(--tavern-bg-base)"
+    class="relative flex flex-col h-full min-h-0 overflow-hidden atlas-canvas"
+    style="background-color: var(--tavern-bg-base)"
     data-testid="chat-message-stream"
   >
     <!-- Empty State When No Session Selected -->
@@ -316,23 +316,27 @@ function formatStatDeltaValue(val: number): string {
       class="flex-1 flex flex-col items-center justify-center px-6 text-center space-y-5"
     >
       <div
-        class="w-12 h-12 rounded-2xl flex items-center justify-center"
-        style="background: var(--tavern-accent-soft); color: var(--tavern-accent)"
+        class="w-12 h-12 rounded-full border flex items-center justify-center"
+        style="
+          background: var(--tavern-accent-soft);
+          border-color: var(--tavern-accent-border);
+          color: var(--tavern-accent);
+        "
       >
         <el-icon :size="22"><ChatDotRound /></el-icon>
       </div>
       <div class="space-y-2 max-w-md">
         <h2
-          class="text-[22px] font-semibold tracking-[-0.02em] m-0"
-          style="color: var(--tavern-text-primary)"
+          class="atlas-display text-[24px] font-bold tracking-[0.01em] m-0"
+          style="color: var(--tavern-accent)"
         >
-          欢迎来到午夜剧场
+          欢迎步入星图剧场
         </h2>
         <p class="text-[14px] leading-relaxed m-0" style="color: var(--tavern-text-secondary)">
           挑选一段短剧本开始沉浸互动，随时切换玩家人设，或在平行宇宙星图中探索不同结局线。
         </p>
       </div>
-      <el-button type="primary" round :icon="Plus" @click="emit('create-new')">
+      <el-button type="primary" :icon="Plus" @click="emit('create-new')">
         开启新对话
       </el-button>
     </div>
@@ -354,7 +358,7 @@ function formatStatDeltaValue(val: number): string {
         <!-- Left: Session Title with Lightweight Rename -->
         <div class="group/title flex items-center gap-1.5 min-w-0">
           <h2
-            class="text-[13.5px] font-semibold tracking-[-0.01em] m-0 truncate"
+            class="atlas-display text-[14.5px] font-bold tracking-[0.01em] m-0 truncate"
             style="color: var(--tavern-text-primary)"
             data-testid="active-session-title"
           >
@@ -362,7 +366,7 @@ function formatStatDeltaValue(val: number): string {
           </h2>
           <button
             type="button"
-            class="w-6 h-6 rounded-md bg-transparent border-0 flex items-center justify-center cursor-pointer opacity-0 group-hover/title:opacity-100 focus:opacity-100 transition-opacity hover:bg-[var(--tavern-bg-hover)] shrink-0"
+            class="w-6 h-6 rounded-[4px] bg-transparent border-0 flex items-center justify-center cursor-pointer opacity-0 group-hover/title:opacity-100 focus:opacity-100 transition-opacity hover:bg-[var(--tavern-bg-hover)] shrink-0"
             style="color: var(--tavern-text-muted)"
             title="重命名会话"
             @click="emit('rename-current')"
@@ -371,11 +375,11 @@ function formatStatDeltaValue(val: number): string {
           </button>
         </div>
 
-        <!-- Center: Apple-Style Segmented Control (对话流 | 剧情宇宙) -->
-        <div class="apple-segmented !p-[2px] !rounded-[10px]">
+        <!-- Center: Star Atlas Segmented Switch (对话流 | 剧情宇宙) -->
+        <div class="apple-segmented !p-[2px] !rounded-[6px]">
           <button
             type="button"
-            class="apple-segmented-btn !px-3.5 !py-[4px] !text-[12.5px] !rounded-[8px]"
+            class="apple-segmented-btn !px-3.5 !py-[4px] !text-[12.5px] !rounded-[4px]"
             :class="{ 'is-active': centerViewMode === 'stream' }"
             data-testid="toggle-view-stream"
             @click="emit('update:centerViewMode', 'stream')"
@@ -384,7 +388,7 @@ function formatStatDeltaValue(val: number): string {
           </button>
           <button
             type="button"
-            class="apple-segmented-btn !px-3.5 !py-[4px] !text-[12.5px] !rounded-[8px] inline-flex items-center gap-1.5"
+            class="apple-segmented-btn !px-3.5 !py-[4px] !text-[12.5px] !rounded-[4px] inline-flex items-center gap-1.5"
             :class="{ 'is-active': centerViewMode === 'graph' }"
             data-testid="toggle-view-graph"
             @click="emit('update:centerViewMode', 'graph')"
@@ -392,21 +396,21 @@ function formatStatDeltaValue(val: number): string {
             <span>剧情宇宙</span>
             <span
               v-if="treeData && treeData.branchCount > 1"
-              class="text-[10.5px] font-semibold tabular-nums"
-              style="color: var(--tavern-accent)"
+              class="atlas-mono text-[10.5px] font-semibold"
+              style="color: var(--tavern-ember)"
             >
               {{ treeData.branchCount }}
             </span>
           </button>
         </div>
 
-        <!-- Right: Permanent Lightweight Story Recap + Switch Player Persona Capsule -->
+        <!-- Right: Permanent Lightweight Story Recap + Switch Player Persona -->
         <div class="flex items-center justify-end gap-2 min-w-0">
           <button
             type="button"
-            class="h-7.5 px-2.5 rounded-full border inline-flex items-center gap-1.5 cursor-pointer transition-colors hover:bg-[var(--tavern-bg-hover)] disabled:opacity-45 shrink-0"
+            class="h-7.5 px-2.5 rounded-[6px] border inline-flex items-center gap-1.5 cursor-pointer transition-colors hover:bg-[var(--tavern-bg-hover)] disabled:opacity-45 shrink-0"
             style="
-              background: var(--tavern-bg-pill);
+              background: var(--tavern-bg-elevated);
               border-color: var(--tavern-border-subtle);
               color: var(--tavern-text-primary);
             "
@@ -537,11 +541,12 @@ function formatStatDeltaValue(val: number): string {
               <div class="pt-1 border-t" style="border-color: var(--tavern-border-subtle)">
                 <button
                   type="button"
-                  class="w-full px-2.5 py-1.5 rounded-lg border-0 bg-transparent text-left text-[12px] font-medium cursor-pointer transition-colors hover:bg-[var(--tavern-bg-hover)]"
+                  class="w-full px-2.5 py-1.5 rounded-[6px] border-0 bg-transparent flex items-center justify-between text-left text-[12px] font-medium cursor-pointer transition-colors hover:bg-[var(--tavern-bg-hover)]"
                   style="color: var(--tavern-accent)"
                   @click="goManagePersonas"
                 >
-                  前往设置管理人设 →
+                  <span>前往设置管理人设</span>
+                  <el-icon :size="12"><ArrowRight /></el-icon>
                 </button>
               </div>
             </div>
@@ -604,13 +609,13 @@ function formatStatDeltaValue(val: number): string {
                 </div>
 
                 <div
-                  class="max-w-[84%] rounded-[20px] rounded-tr-[6px] px-4 py-2.5 border transition-colors"
+                  class="max-w-[84%] rounded-[8px] rounded-tr-[2px] px-4 py-2.5 border transition-colors"
                   :style="{
                     background: 'var(--tavern-bg-elevated)',
                     borderColor:
                       forkTargetNode?.id === msg.id
                         ? 'var(--tavern-accent)'
-                        : 'var(--tavern-border-subtle)'
+                        : 'var(--tavern-border)'
                   }"
                 >
                   <MarkdownContent :content="msg.content" />
@@ -741,23 +746,27 @@ function formatStatDeltaValue(val: number): string {
                   </div>
 
                   <span
-                    class="text-[13px] font-semibold tracking-[-0.01em]"
-                    style="color: var(--tavern-text-primary)"
+                    class="atlas-display text-[14px] font-bold tracking-[0.01em]"
+                    style="color: var(--tavern-accent)"
                   >
                     {{ characterName }}
                   </span>
 
                   <span
                     v-if="msg.parentId === null"
-                    class="text-[11px] font-medium"
-                    style="color: var(--tavern-accent)"
+                    class="atlas-mono text-[10.5px] px-1.5 py-0.5 rounded-[4px] border"
+                    style="
+                      background: var(--tavern-accent-soft);
+                      border-color: var(--tavern-accent-border);
+                      color: var(--tavern-accent);
+                    "
                   >
                     开场白
                   </span>
 
                   <span
                     v-if="msg.branchLabel"
-                    class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-medium"
+                    class="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] text-[10.5px] font-medium"
                     style="background: var(--tavern-accent-soft); color: var(--tavern-accent)"
                     data-testid="message-branch-label"
                   >
@@ -767,7 +776,7 @@ function formatStatDeltaValue(val: number): string {
 
                   <span
                     v-if="msg.endingReached"
-                    class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold border"
+                    class="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] text-[10.5px] font-semibold border"
                     style="
                       background: var(--tavern-accent-soft);
                       color: var(--tavern-accent);
@@ -775,7 +784,10 @@ function formatStatDeltaValue(val: number): string {
                     "
                     data-testid="message-ending-badge"
                   >
-                    <span>✦ 结局</span>
+                    <svg viewBox="0 0 16 16" class="w-3 h-3 shrink-0" fill="currentColor" aria-hidden="true">
+                      <path d="M8 1l1.7 4.7L14.5 7.5 9.7 9.3 8 14l-1.7-4.7-4.8-1.8 4.8-1.8L8 1z" />
+                    </svg>
+                    <span>结局</span>
                     <span v-if="msg.endingTitle">· {{ msg.endingTitle }}</span>
                   </span>
 
@@ -789,10 +801,10 @@ function formatStatDeltaValue(val: number): string {
                   </span>
 
                   <span
-                    class="text-[11px] tabular-nums ml-auto"
+                    class="atlas-mono text-[11px] ml-auto"
                     style="color: var(--tavern-text-muted)"
                   >
-                    {{ formatMessageTime(msg.createdAt) }}
+                    T{{ String(index + 1).padStart(2, '0') }} · {{ formatMessageTime(msg.createdAt) }}
                   </span>
                 </div>
 
@@ -851,11 +863,14 @@ function formatStatDeltaValue(val: number): string {
                     <span
                       v-for="ms in msg.rpgStateDelta.newlyUnlockedMilestones || []"
                       :key="`ms-${ms.ruleId}`"
-                      class="font-semibold"
+                      class="inline-flex items-center gap-1 font-semibold"
                       style="color: var(--tavern-accent)"
                       data-testid="inline-milestone-badge"
                     >
-                      ◆ 解锁里程碑「{{ ms.milestoneTitle }}」
+                      <svg viewBox="0 0 16 16" class="w-3 h-3 shrink-0" fill="currentColor" aria-hidden="true">
+                        <path d="M8 1l1.7 4.7L14.5 7.5 9.7 9.3 8 14l-1.7-4.7-4.8-1.8 4.8-1.8L8 1z" />
+                      </svg>
+                      <span>解锁里程碑「{{ ms.milestoneTitle }}」</span>
                     </span>
                   </template>
                 </div>
@@ -970,10 +985,10 @@ function formatStatDeltaValue(val: number): string {
                 发送中
               </div>
               <div
-                class="max-w-[84%] rounded-[20px] rounded-tr-[6px] px-4 py-2.5 border"
+                class="max-w-[84%] rounded-[8px] rounded-tr-[2px] px-4 py-2.5 border"
                 style="
                   background: var(--tavern-bg-elevated);
-                  border-color: var(--tavern-border-subtle);
+                  border-color: var(--tavern-border);
                 "
               >
                 <MarkdownContent :content="pendingUserContent" />
@@ -1028,46 +1043,39 @@ function formatStatDeltaValue(val: number): string {
               </div>
             </div>
 
-            <!-- Ending Ritual Card ("本分支已达成结局") -->
+            <!-- Ending Ritual Plate ("本分支已达成结局") -->
             <div
               v-if="activeEndingNode"
-              class="ending-ritual-card relative rounded-[18px] px-6 py-6 border overflow-hidden text-center space-y-4"
+              class="ending-ritual-card relative rounded-[8px] px-6 py-6 border overflow-hidden text-center space-y-4"
               style="
                 background: var(--tavern-bg-elevated);
-                border-color: var(--tavern-border-subtle);
+                border-color: var(--tavern-accent-border);
+                box-shadow: var(--tavern-shadow-sm);
               "
               data-testid="ending-ritual-card"
             >
-              <!-- Ultra-thin Warm Gold Top Hairline -->
-              <div
-                class="absolute top-0 inset-x-0 h-[2px]"
-                style="
-                  background: linear-gradient(
-                    90deg,
-                    transparent 0%,
-                    var(--tavern-accent) 20%,
-                    var(--tavern-accent) 80%,
-                    transparent 100%
-                  );
-                "
-              />
-
-              <div class="space-y-2">
-                <div
-                  class="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.08em] uppercase"
-                  style="color: var(--tavern-accent)"
-                >
-                  <span>✦</span>
-                  <span>本分支已达成结局</span>
-                </div>
-
+              <div class="space-y-2.5">
                 <h3
-                  class="text-[22px] font-semibold tracking-[-0.025em] m-0 leading-tight"
-                  style="color: var(--tavern-text-primary)"
+                  class="atlas-display text-[22px] font-bold tracking-[0.01em] m-0 leading-tight"
+                  style="color: var(--tavern-accent)"
                   data-testid="ending-ritual-title"
                 >
                   《{{ activeEndingNode.endingTitle || '本线结局达成' }}》
                 </h3>
+
+                <div
+                  class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-[4px] border text-[11px] font-semibold"
+                  style="
+                    background: var(--tavern-accent-soft);
+                    border-color: var(--tavern-accent-border);
+                    color: var(--tavern-accent);
+                  "
+                >
+                  <svg viewBox="0 0 16 16" class="w-3 h-3 shrink-0" fill="currentColor" aria-hidden="true">
+                    <path d="M8 1l1.7 4.7L14.5 7.5 9.7 9.3 8 14l-1.7-4.7-4.8-1.8 4.8-1.8L8 1z" />
+                  </svg>
+                  <span>本分支已达成结局</span>
+                </div>
 
                 <p
                   class="text-[13px] leading-relaxed m-0 max-w-md mx-auto"
@@ -1168,7 +1176,7 @@ function formatStatDeltaValue(val: number): string {
                 <div
                   v-for="idx in 3"
                   :key="idx"
-                  class="tavern-floating-glass rounded-2xl px-3.5 py-2.5 h-[56px] flex items-center gap-2"
+                  class="tavern-floating-glass rounded-[6px] px-3.5 py-2.5 h-[56px] flex items-center gap-2"
                 >
                   <span class="tavern-dot" :style="{ animationDelay: `${idx * 0.14}s` }" />
                   <span class="text-[12px]" style="color: var(--tavern-text-muted)">
@@ -1181,7 +1189,7 @@ function formatStatDeltaValue(val: number): string {
                 <div
                   v-for="(item, idx) in suggestions"
                   :key="`${item.tone}-${idx}`"
-                  class="suggestion-pill group/pill tavern-floating-glass rounded-2xl px-3 py-2 flex items-start justify-between gap-2 cursor-pointer transition-all duration-180"
+                  class="suggestion-pill group/pill tavern-floating-glass rounded-[6px] px-3 py-2 flex items-start justify-between gap-2 cursor-pointer transition-all duration-180"
                   :data-testid="`suggestion-pill-${idx}`"
                   @click="handleFillSuggestion(item)"
                 >
@@ -1220,7 +1228,7 @@ function formatStatDeltaValue(val: number): string {
             <!-- Active Fork Banner -->
             <div
               v-if="forkTargetNode"
-              class="rounded-2xl px-3.5 py-2 border flex items-center justify-between gap-2 flex-wrap text-xs"
+              class="rounded-[6px] px-3.5 py-2 border flex items-center justify-between gap-2 flex-wrap text-xs"
               style="
                 background: var(--tavern-accent-soft);
                 border-color: var(--tavern-accent-border);
@@ -1257,9 +1265,9 @@ function formatStatDeltaValue(val: number): string {
               </button>
             </div>
 
-            <!-- Centered Floating Rounded Capsule Input Shell -->
+            <!-- Centered Star Atlas Coordinate Composer Shell -->
             <div
-              class="composer-capsule rounded-[24px] px-3.5 py-2.5 border flex items-end gap-2 transition-all duration-180"
+              class="composer-capsule rounded-[8px] px-3.5 py-2.5 border flex items-end gap-2 transition-all duration-180"
               style="
                 background: var(--tavern-bg-elevated);
                 border-color: var(--tavern-border);
@@ -1283,11 +1291,11 @@ function formatStatDeltaValue(val: number): string {
               />
 
               <div class="flex items-center gap-1.5 shrink-0 pb-0.5">
-                <!-- Restrained On-Demand 「帮我想一句」 Micro-Glow Button -->
+                <!-- Restrained On-Demand 「帮我想一句」 Button -->
                 <button
                   v-if="!streaming"
                   type="button"
-                  class="suggest-trigger-btn h-8 px-3 rounded-full border inline-flex items-center gap-1.5 text-[12px] font-medium cursor-pointer transition-all duration-180 disabled:opacity-45 disabled:cursor-not-allowed"
+                  class="suggest-trigger-btn h-8 px-3 rounded-[6px] border inline-flex items-center gap-1.5 text-[12px] font-medium cursor-pointer transition-all duration-180 disabled:opacity-45 disabled:cursor-not-allowed"
                   :disabled="loadingSuggestions"
                   title="结合当前剧情与本局小目标，按需生成 3 条不同倾向的短建议"
                   data-testid="suggest-reply-btn"
@@ -1374,7 +1382,7 @@ function formatStatDeltaValue(val: number): string {
 }
 
 .suggest-trigger-btn:hover:not(:disabled) {
-  background: rgba(229, 184, 105, 0.22);
+  background: var(--tavern-bg-hover);
   border-color: var(--tavern-accent);
 }
 

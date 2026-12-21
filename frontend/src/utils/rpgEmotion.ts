@@ -14,56 +14,62 @@ export const STANDARD_EMOTION_LIST: EmotionVisualMeta[] = [
   {
     key: 'neutral',
     label: '平静',
-    color: '#e5b869',
-    bgSoft: 'rgba(229, 184, 105, 0.14)',
-    borderColor: 'rgba(229, 184, 105, 0.34)',
-    ambientGlow: 'radial-gradient(ellipse at 50% 0%, rgba(229, 184, 105, 0.22) 0%, transparent 72%)',
-    backdropGradient: 'radial-gradient(circle at 50% 25%, rgba(229, 184, 105, 0.18), rgba(14, 14, 16, 0.94))'
+    color: '#e4be74',
+    bgSoft: 'rgba(228, 190, 116, 0.14)',
+    borderColor: 'rgba(228, 190, 116, 0.36)',
+    ambientGlow: 'radial-gradient(ellipse at 50% 0%, rgba(228, 190, 116, 0.20) 0%, transparent 72%)',
+    backdropGradient:
+      'radial-gradient(circle at 50% 25%, rgba(228, 190, 116, 0.18), var(--tavern-bg-inspector))'
   },
   {
     key: 'happy',
     label: '开心',
-    color: '#f5c451',
-    bgSoft: 'rgba(245, 196, 81, 0.16)',
-    borderColor: 'rgba(245, 196, 81, 0.44)',
-    ambientGlow: 'radial-gradient(ellipse at 50% 0%, rgba(245, 196, 81, 0.28) 0%, transparent 72%)',
-    backdropGradient: 'radial-gradient(circle at 50% 25%, rgba(245, 196, 81, 0.24), rgba(16, 15, 18, 0.94))'
+    color: '#f0c45d',
+    bgSoft: 'rgba(240, 196, 93, 0.16)',
+    borderColor: 'rgba(240, 196, 93, 0.44)',
+    ambientGlow: 'radial-gradient(ellipse at 50% 0%, rgba(240, 196, 93, 0.26) 0%, transparent 72%)',
+    backdropGradient:
+      'radial-gradient(circle at 50% 25%, rgba(240, 196, 93, 0.22), var(--tavern-bg-inspector))'
   },
   {
     key: 'shy',
     label: '害羞',
-    color: '#f472b6',
-    bgSoft: 'rgba(244, 114, 182, 0.16)',
-    borderColor: 'rgba(244, 114, 182, 0.44)',
-    ambientGlow: 'radial-gradient(ellipse at 50% 0%, rgba(244, 114, 182, 0.28) 0%, transparent 72%)',
-    backdropGradient: 'radial-gradient(circle at 50% 25%, rgba(244, 114, 182, 0.24), rgba(18, 14, 18, 0.94))'
+    color: '#e879a9',
+    bgSoft: 'rgba(232, 121, 169, 0.16)',
+    borderColor: 'rgba(232, 121, 169, 0.44)',
+    ambientGlow: 'radial-gradient(ellipse at 50% 0%, rgba(232, 121, 169, 0.26) 0%, transparent 72%)',
+    backdropGradient:
+      'radial-gradient(circle at 50% 25%, rgba(232, 121, 169, 0.20), var(--tavern-bg-inspector))'
   },
   {
     key: 'angry',
     label: '愤怒',
-    color: '#ff453a',
-    bgSoft: 'rgba(255, 69, 58, 0.16)',
-    borderColor: 'rgba(255, 69, 58, 0.44)',
-    ambientGlow: 'radial-gradient(ellipse at 50% 0%, rgba(255, 69, 58, 0.28) 0%, transparent 72%)',
-    backdropGradient: 'radial-gradient(circle at 50% 25%, rgba(255, 69, 58, 0.24), rgba(18, 13, 14, 0.94))'
+    color: '#e85d5a',
+    bgSoft: 'rgba(232, 93, 90, 0.16)',
+    borderColor: 'rgba(232, 93, 90, 0.44)',
+    ambientGlow: 'radial-gradient(ellipse at 50% 0%, rgba(232, 93, 90, 0.26) 0%, transparent 72%)',
+    backdropGradient:
+      'radial-gradient(circle at 50% 25%, rgba(232, 93, 90, 0.22), var(--tavern-bg-inspector))'
   },
   {
     key: 'sad',
     label: '悲伤',
-    color: '#64a8ff',
-    bgSoft: 'rgba(100, 168, 255, 0.16)',
-    borderColor: 'rgba(100, 168, 255, 0.44)',
-    ambientGlow: 'radial-gradient(ellipse at 50% 0%, rgba(100, 168, 255, 0.26) 0%, transparent 72%)',
-    backdropGradient: 'radial-gradient(circle at 50% 25%, rgba(100, 168, 255, 0.22), rgba(13, 15, 20, 0.94))'
+    color: '#6ca8e8',
+    bgSoft: 'rgba(108, 168, 232, 0.16)',
+    borderColor: 'rgba(108, 168, 232, 0.44)',
+    ambientGlow: 'radial-gradient(ellipse at 50% 0%, rgba(108, 168, 232, 0.24) 0%, transparent 72%)',
+    backdropGradient:
+      'radial-gradient(circle at 50% 25%, rgba(108, 168, 232, 0.20), var(--tavern-bg-inspector))'
   },
   {
     key: 'surprised',
     label: '惊讶',
-    color: '#bf7af0',
-    bgSoft: 'rgba(191, 122, 240, 0.16)',
-    borderColor: 'rgba(191, 122, 240, 0.44)',
-    ambientGlow: 'radial-gradient(ellipse at 50% 0%, rgba(191, 122, 240, 0.26) 0%, transparent 72%)',
-    backdropGradient: 'radial-gradient(circle at 50% 25%, rgba(191, 122, 240, 0.22), rgba(16, 14, 20, 0.94))'
+    color: '#b584e8',
+    bgSoft: 'rgba(181, 132, 232, 0.16)',
+    borderColor: 'rgba(181, 132, 232, 0.44)',
+    ambientGlow: 'radial-gradient(ellipse at 50% 0%, rgba(181, 132, 232, 0.24) 0%, transparent 72%)',
+    backdropGradient:
+      'radial-gradient(circle at 50% 25%, rgba(181, 132, 232, 0.20), var(--tavern-bg-inspector))'
   }
 ]
 
@@ -80,11 +86,12 @@ export function getEmotionMeta(rawEmotion: string | null | undefined): EmotionVi
   return {
     key: key || 'neutral',
     label: key || '平静',
-    color: '#30d158',
-    bgSoft: 'rgba(48, 209, 88, 0.14)',
-    borderColor: 'rgba(48, 209, 88, 0.4)',
-    ambientGlow: 'radial-gradient(ellipse at 50% 0%, rgba(48, 209, 88, 0.22) 0%, transparent 72%)',
-    backdropGradient: 'radial-gradient(circle at 50% 25%, rgba(48, 209, 88, 0.18), rgba(13, 17, 16, 0.94))'
+    color: '#48c78e',
+    bgSoft: 'rgba(72, 199, 142, 0.14)',
+    borderColor: 'rgba(72, 199, 142, 0.40)',
+    ambientGlow: 'radial-gradient(ellipse at 50% 0%, rgba(72, 199, 142, 0.22) 0%, transparent 72%)',
+    backdropGradient:
+      'radial-gradient(circle at 50% 25%, rgba(72, 199, 142, 0.18), var(--tavern-bg-inspector))'
   }
 }
 

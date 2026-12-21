@@ -176,29 +176,16 @@ function handleOpenGraph() {
     >
       <!-- Top Editorial Header Block -->
       <div
-        class="relative rounded-2xl p-4 border overflow-hidden"
+        class="relative rounded-[8px] p-4 border overflow-hidden"
         style="
           background: var(--tavern-bg-elevated);
-          border-color: var(--tavern-border-subtle);
+          border-color: var(--tavern-border);
         "
       >
-        <div
-          class="absolute top-0 inset-x-0 h-[1.5px]"
-          style="
-            background: linear-gradient(
-              90deg,
-              transparent 0%,
-              var(--tavern-accent) 22%,
-              var(--tavern-accent) 78%,
-              transparent 100%
-            );
-          "
-        />
-
         <div class="flex items-center justify-between gap-2 flex-wrap mb-2">
           <div class="flex items-center gap-2 flex-wrap">
             <span
-              class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border"
+              class="inline-flex items-center px-2.5 py-0.5 rounded-[4px] text-[11px] font-semibold border"
               :style="statusBadgeStyle"
               data-testid="recap-ending-label"
             >
@@ -206,15 +193,18 @@ function handleOpenGraph() {
             </span>
             <span
               v-if="recap.endingReached && recap.endingTitle"
-              class="text-[12px] font-medium"
+              class="inline-flex items-center gap-1 text-[12px] font-medium"
               style="color: var(--tavern-accent)"
               data-testid="recap-ending-title"
             >
-              ✦ 《{{ recap.endingTitle }}》
+              <svg viewBox="0 0 16 16" class="w-3 h-3 shrink-0" fill="currentColor" aria-hidden="true">
+                <path d="M8 1l1.7 4.7L14.5 7.5 9.7 9.3 8 14l-1.7-4.7-4.8-1.8 4.8-1.8L8 1z" />
+              </svg>
+              <span>《{{ recap.endingTitle }}》</span>
             </span>
           </div>
           <span
-            class="text-[11.5px] tabular-nums"
+            class="atlas-mono text-[11.5px]"
             style="color: var(--tavern-text-muted)"
           >
             {{ recap.turnCount }} 回合
@@ -222,8 +212,8 @@ function handleOpenGraph() {
         </div>
 
         <h3
-          class="text-[19px] font-semibold tracking-[-0.02em] m-0 leading-snug"
-          style="color: var(--tavern-text-primary)"
+          class="atlas-display text-[19px] font-bold tracking-[0.01em] m-0 leading-snug"
+          style="color: var(--tavern-accent)"
           data-testid="recap-title"
         >
           {{ recap.title }}
@@ -280,7 +270,7 @@ function handleOpenGraph() {
           emotionMeta ||
           (recap.unlockedMilestones && recap.unlockedMilestones.length > 0)
         "
-        class="rounded-2xl p-4 border space-y-3"
+        class="rounded-[8px] p-4 border space-y-3"
         style="
           background: var(--tavern-bg-elevated);
           border-color: var(--tavern-border-subtle);
@@ -374,9 +364,10 @@ function handleOpenGraph() {
       <!-- Quiet Theater Epilogue -->
       <blockquote
         v-if="recap.epilogue"
-        class="m-0 pl-3.5 py-0.5 border-l-2 text-[13.5px] leading-relaxed italic"
+        class="m-0 px-4 py-3 rounded-[6px] border text-[13.5px] leading-relaxed italic"
         style="
-          border-color: var(--tavern-accent-border);
+          background: var(--tavern-bg-input);
+          border-color: var(--tavern-border-subtle);
           color: var(--tavern-text-secondary);
         "
         data-testid="recap-epilogue"

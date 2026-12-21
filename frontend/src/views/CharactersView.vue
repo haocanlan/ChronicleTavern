@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Delete, Edit, MagicStick, MoreFilled, Plus, Search } from '@element-plus/icons-vue'
+import { ArrowRight, Delete, Edit, MagicStick, MoreFilled, Plus, Search } from '@element-plus/icons-vue'
 import CharacterEditorDialog from '@/components/characters/CharacterEditorDialog.vue'
 import { deleteCharacterApi, listCharactersApi } from '@/api/character'
 import { generateWorkshopDraftApi } from '@/api/workshop'
@@ -203,6 +203,18 @@ function getModeLabel(card: CharacterCardResponse): string {
   }
 }
 
+function formatPlateNumber(idx: number): string {
+  return `PLATE ${String(idx + 1).padStart(2, '0')}`
+}
+
+function getMagnitudeCount(card: CharacterCardResponse): number {
+  const schema = card.rpgSchema
+  if (!schema || !schema.enabled) return 1
+  const milestoneCount = (schema.triggerRules || []).filter((r) => r.enabled !== false).length
+  const statCount = schema.stats?.length ?? 0
+  return Math.min(4, Math.max(2, milestoneCount || statCount))
+}
+
 onMounted(() => {
   fetchCharacters(true)
 })
@@ -214,43 +226,53 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="max-w-[1320px] mx-auto w-full">
-    <!-- COLD-START EMPTY HERO STAGE -->
+    <!-- COLD-START CELESTIAL CREATION OBSERVATORY -->
     <section
       v-if="showEmptyHero"
-      class="min-h-[76vh] flex flex-col items-center justify-center text-center px-4 py-10"
+      class="min-h-[78vh] flex flex-col items-center justify-center px-4 py-10"
       data-testid="empty-hero-stage"
     >
-      <div class="max-w-[660px] w-full space-y-7">
-        <div class="space-y-3">
+      <div
+        class="atlas-plate max-w-[720px] w-full p-8 sm:p-11 space-y-7 text-center"
+        style="border-color: var(--tavern-border); box-shadow: var(--tavern-shadow-sm)"
+      >
+        <div class="flex flex-col items-center gap-4">
           <div
-            class="inline-flex items-center gap-2 text-[11px] font-semibold tracking-[0.14em] uppercase"
-            style="color: var(--tavern-accent)"
+            class="w-12 h-12 rounded-full border flex items-center justify-center"
+            style="
+              border-color: var(--tavern-accent-border);
+              background: var(--tavern-accent-soft);
+            "
+            aria-hidden="true"
           >
-            <span class="w-1.5 h-1.5 rounded-full" style="background: var(--tavern-accent)" />
-            <span>5–15 分钟互动短剧本</span>
+            <svg viewBox="0 0 28 28" class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.35" style="color: var(--tavern-accent)">
+              <circle cx="14" cy="14" r="10.5" />
+              <path d="M14 2v24M2 14h24" />
+              <circle cx="14" cy="14" r="2.6" fill="var(--tavern-ember)" stroke="none" />
+            </svg>
           </div>
 
           <h1
-            class="text-[30px] sm:text-[42px] font-bold tracking-[-0.03em] leading-[1.14] m-0"
-            style="color: var(--tavern-text-primary)"
+            class="atlas-display text-[32px] sm:text-[42px] font-bold leading-[1.16] tracking-[-0.01em] m-0"
+            style="color: var(--tavern-accent)"
           >
-            一句话，创建你的第一个短剧本
+            一句话，绘制你的第一张剧本星图
           </h1>
 
           <p
-            class="text-[15px] leading-relaxed m-0 max-w-[520px] mx-auto"
+            class="text-[15px] leading-[1.7] m-0 max-w-[52ch]"
             style="color: var(--tavern-text-secondary)"
           >
-            写下你想体验的人物关系或核心悬念，AI 将自动构建角色、本局小目标、配套世界观与剧情里程碑。
+            写下你想体验的人物关系或核心悬念，AI 将自动构建角色、8–15 轮本局小目标、配套世界观与剧情里程碑。
           </p>
         </div>
 
-        <!-- Spotlight-style Input + Mode Pills + Primary CTA -->
+        <!-- Coordinate Creation Box -->
         <div class="space-y-4">
           <div
-            class="rounded-2xl p-2 border transition-colors focus-within:border-[var(--tavern-accent)]"
+            class="rounded-[6px] p-2 border transition-colors focus-within:border-[var(--tavern-accent)]"
             style="
-              background: var(--tavern-bg-elevated);
+              background: var(--tavern-bg-input);
               border-color: var(--tavern-border);
             "
           >
@@ -267,7 +289,7 @@ onBeforeUnmount(() => {
           </div>
 
           <div class="flex flex-col sm:flex-row items-center justify-center gap-3">
-            <!-- 3 Mode Capsules -->
+            <!-- 3 Mode Segments -->
             <div class="apple-segmented" data-testid="hero-mode-pills">
               <button
                 v-for="opt in heroModeOptions"
@@ -282,11 +304,10 @@ onBeforeUnmount(() => {
               </button>
             </div>
 
-            <!-- Warm Gold Primary CTA -->
+            <!-- Ember Primary CTA -->
             <el-button
               type="primary"
               size="large"
-              round
               :loading="heroGenerating"
               :icon="MagicStick"
               class="px-6!"
@@ -298,38 +319,46 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <div>
+        <div class="pt-2 border-t" style="border-color: var(--tavern-border-subtle)">
           <button
             type="button"
-            class="text-[13px] bg-transparent border-0 p-1 cursor-pointer transition-opacity hover:opacity-80"
+            class="inline-flex items-center gap-1.5 text-[13px] bg-transparent border-0 p-1 cursor-pointer transition-colors hover:text-[var(--tavern-accent)]"
             style="color: var(--tavern-text-muted)"
             data-testid="hero-manual-link"
             @click="openCreateDialog('manual')"
           >
-            或者，空白手动填写 →
+            <span>或者，空白手动填写</span>
+            <el-icon :size="13"><ArrowRight /></el-icon>
           </button>
         </div>
       </div>
     </section>
 
-    <!-- NON-EMPTY / FILTERED GALLERY VIEW -->
+    <!-- NON-EMPTY / FILTERED STAR ATLAS SCRIPT GALLERY -->
     <div v-else class="space-y-6">
-      <!-- Minimal Top Utility Row (No Nested Glass Header Box) -->
-      <header class="space-y-4">
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div class="flex items-baseline gap-2.5">
+      <!-- Precision Coordinate Top Bar -->
+      <header
+        class="pb-5 border-b space-y-4"
+        style="border-color: var(--tavern-border)"
+      >
+        <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div class="flex items-baseline gap-3.5">
             <h1
-              class="text-[28px] lg:text-[32px] font-bold tracking-[-0.025em] leading-none m-0"
-              style="color: var(--tavern-text-primary)"
+              class="atlas-display text-[30px] lg:text-[34px] font-bold tracking-[0.01em] leading-none m-0"
+              style="color: var(--tavern-accent)"
             >
               我的剧本
             </h1>
             <span
               v-if="initialLoadDone"
-              class="text-sm font-medium tabular-nums"
-              style="color: var(--tavern-text-muted)"
+              class="atlas-mono text-xs px-2 py-0.5 rounded-[4px] border"
+              style="
+                color: var(--tavern-text-secondary);
+                background: var(--tavern-bg-elevated);
+                border-color: var(--tavern-border-subtle);
+              "
             >
-              {{ cards.length }}
+              {{ String(cards.length).padStart(2, '0') }} PLATES
             </span>
           </div>
 
@@ -339,7 +368,7 @@ onBeforeUnmount(() => {
               clearable
               placeholder="搜索剧本、小目标或标签..."
               :prefix-icon="Search"
-              class="w-full sm:w-64! script-search-capsule"
+              class="w-full sm:w-68!"
               data-testid="characters-search-input"
               @input="handleKeywordInput"
               @clear="fetchCharacters(false)"
@@ -347,7 +376,6 @@ onBeforeUnmount(() => {
 
             <el-button
               type="primary"
-              round
               :icon="Plus"
               class="shrink-0"
               data-testid="create-script-btn"
@@ -358,61 +386,81 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <!-- Horizontal Minimal Tag Filter Row -->
+        <!-- Horizontal Tag Filter Strip + Magnitude Legend -->
         <div
           v-if="knownTags.length > 0"
-          class="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar"
-          data-testid="characters-tag-filters"
+          class="flex items-center justify-between gap-4"
         >
-          <button
-            type="button"
-            class="px-3.5 py-1.5 rounded-full text-[13px] font-medium border-0 cursor-pointer shrink-0 transition-colors"
-            :style="
-              !selectedTag
-                ? {
-                    background: 'var(--tavern-text-primary)',
-                    color: 'var(--tavern-bg-base)'
-                  }
-                : {
-                    background: 'transparent',
-                    color: 'var(--tavern-text-secondary)'
-                  }
-            "
-            @click="selectTagFilter('')"
+          <div
+            class="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar"
+            data-testid="characters-tag-filters"
           >
-            全部
-          </button>
+            <button
+              type="button"
+              class="px-3 py-1 rounded-[4px] text-[12.5px] font-medium border cursor-pointer shrink-0 transition-colors"
+              :style="
+                !selectedTag
+                  ? {
+                      background: 'var(--tavern-accent-soft)',
+                      borderColor: 'var(--tavern-accent-border)',
+                      color: 'var(--tavern-accent)'
+                    }
+                  : {
+                      background: 'transparent',
+                      borderColor: 'var(--tavern-border-subtle)',
+                      color: 'var(--tavern-text-secondary)'
+                    }
+              "
+              @click="selectTagFilter('')"
+            >
+              全部
+            </button>
 
-          <button
-            v-for="tag in knownTags"
-            :key="tag"
-            type="button"
-            class="px-3.5 py-1.5 rounded-full text-[13px] font-medium border-0 cursor-pointer shrink-0 transition-colors hover:text-[var(--tavern-text-primary)]"
-            :style="
-              selectedTag === tag
-                ? {
-                    background: 'var(--tavern-text-primary)',
-                    color: 'var(--tavern-bg-base)'
-                  }
-                : {
-                    background: 'transparent',
-                    color: 'var(--tavern-text-secondary)'
-                  }
-            "
-            @click="selectTagFilter(tag)"
-          >
-            {{ tag }}
-          </button>
+            <button
+              v-for="tag in knownTags"
+              :key="tag"
+              type="button"
+              class="px-3 py-1 rounded-[4px] text-[12.5px] font-medium border cursor-pointer shrink-0 transition-colors hover:border-[var(--tavern-border)] hover:text-[var(--tavern-text-primary)]"
+              :style="
+                selectedTag === tag
+                  ? {
+                      background: 'var(--tavern-accent-soft)',
+                      borderColor: 'var(--tavern-accent-border)',
+                      color: 'var(--tavern-accent)'
+                    }
+                  : {
+                      background: 'transparent',
+                      borderColor: 'var(--tavern-border-subtle)',
+                      color: 'var(--tavern-text-secondary)'
+                    }
+              "
+              @click="selectTagFilter(tag)"
+            >
+              {{ tag }}
+            </button>
 
-          <button
-            v-if="hasActiveFilter"
-            type="button"
-            class="ml-1 px-2.5 py-1 text-xs bg-transparent border-0 cursor-pointer shrink-0"
-            style="color: var(--tavern-accent)"
-            @click="clearFilters"
+            <button
+              v-if="hasActiveFilter"
+              type="button"
+              class="ml-1 px-2.5 py-1 text-xs bg-transparent border-0 cursor-pointer shrink-0"
+              style="color: var(--tavern-ember)"
+              @click="clearFilters"
+            >
+              重置筛选
+            </button>
+          </div>
+
+          <div
+            class="hidden md:flex items-center gap-2 shrink-0 text-[11px] atlas-mono"
+            style="color: var(--tavern-text-muted)"
           >
-            重置
-          </button>
+            <span>星等</span>
+            <span class="inline-flex items-center gap-1" aria-hidden="true">
+              <span class="atlas-mag-dot w-2 h-2 is-lit" />
+              <span class="atlas-mag-dot w-1.5 h-1.5 is-lit" />
+              <span class="atlas-mag-dot w-1 h-1" />
+            </span>
+          </div>
         </div>
       </header>
 
@@ -421,14 +469,14 @@ onBeforeUnmount(() => {
         <div
           v-for="n in 3"
           :key="n"
-          class="rounded-2xl overflow-hidden border"
-          style="background: var(--tavern-bg-elevated); border-color: var(--tavern-border-subtle)"
+          class="atlas-plate overflow-hidden"
         >
+          <div class="h-10 border-b" style="background: var(--tavern-bg-sidebar); border-color: var(--tavern-border-subtle)" />
           <div class="aspect-[16/10] w-full" style="background: var(--tavern-bg-hover)" />
           <div class="p-5 space-y-3">
-            <div class="h-5 w-1/2 rounded" style="background: var(--tavern-bg-hover)" />
-            <div class="h-4 w-5/6 rounded" style="background: var(--tavern-bg-hover)" />
-            <div class="h-4 w-2/3 rounded" style="background: var(--tavern-bg-hover)" />
+            <div class="h-5 w-1/2 rounded-[4px]" style="background: var(--tavern-bg-hover)" />
+            <div class="h-4 w-5/6 rounded-[4px]" style="background: var(--tavern-bg-hover)" />
+            <div class="h-4 w-2/3 rounded-[4px]" style="background: var(--tavern-bg-hover)" />
           </div>
         </div>
       </div>
@@ -436,113 +484,69 @@ onBeforeUnmount(() => {
       <!-- Filtered Empty Result -->
       <div
         v-else-if="cards.length === 0 && hasActiveFilter"
-        class="py-20 text-center space-y-3"
+        class="atlas-plate py-20 text-center space-y-3"
       >
-        <div class="text-base font-semibold" style="color: var(--tavern-text-primary)">
-          没有找到匹配的短剧本
+        <div class="atlas-display text-lg font-bold" style="color: var(--tavern-text-primary)">
+          星图范围内没有匹配的短剧本
         </div>
         <p class="text-sm m-0" style="color: var(--tavern-text-muted)">
           换个关键词或清除标签筛选试试。
         </p>
-        <div class="pt-1">
-          <el-button round @click="clearFilters">查看全部剧本</el-button>
+        <div class="pt-2">
+          <el-button @click="clearFilters">查看全部剧本</el-button>
         </div>
       </div>
 
-      <!-- Apple TV+ Poster-Style 3-Column Script Gallery -->
+      <!-- Star Atlas Coordinate Plate 3-Column Gallery -->
       <div
         v-else
         class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6"
         data-testid="characters-poster-grid"
       >
         <article
-          v-for="card in cards"
+          v-for="(card, index) in cards"
           :key="card.id"
-          class="group rounded-2xl overflow-hidden border flex flex-col transition-colors duration-200 hover:border-[var(--tavern-border)]"
-          style="
-            background: var(--tavern-bg-elevated);
-            border-color: var(--tavern-border-subtle);
-          "
+          class="group atlas-plate overflow-hidden flex flex-col hover:border-[var(--tavern-border-strong)]"
           :data-testid="`script-card-${card.id}`"
         >
-          <!-- Upper 16:10 Poster Cover -->
+          <!-- Plate Coordinate Header Bar -->
           <div
-            class="relative aspect-[16/10] w-full overflow-hidden cursor-pointer shrink-0"
-            style="background: var(--tavern-bg-hover)"
-            @click="startChatWithCard(card)"
+            class="h-10 px-4 border-b flex items-center justify-between gap-2 shrink-0"
+            style="
+              background: var(--tavern-bg-sidebar);
+              border-color: var(--tavern-border-subtle);
+            "
           >
-            <img
-              v-if="card.avatarUrl"
-              :src="resolveMediaUrl(card.avatarUrl)"
-              :alt="card.name"
-              class="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
-            />
-            <div
-              v-else
-              class="w-full h-full flex items-center justify-center"
-              style="
-                background: radial-gradient(
-                  circle at 50% 35%,
-                  var(--tavern-accent-soft),
-                  var(--tavern-bg-sidebar)
-                );
-              "
-            >
+            <div class="flex items-center gap-2.5 min-w-0">
               <span
-                class="text-5xl font-bold tracking-tight select-none opacity-80"
+                class="atlas-mono text-[11px] font-medium tracking-[0.1em]"
                 style="color: var(--tavern-accent)"
               >
-                {{ card.name.slice(0, 1).toUpperCase() }}
+                {{ formatPlateNumber(index) }}
+              </span>
+              <span
+                class="w-1 h-1 rounded-full shrink-0"
+                style="background: var(--tavern-border-strong)"
+                aria-hidden="true"
+              />
+              <span
+                class="text-[11.5px] font-medium truncate"
+                style="color: var(--tavern-text-secondary)"
+              >
+                {{ getModeLabel(card) }}
               </span>
             </div>
 
-            <!-- Subtle Vignette Gradient -->
-            <div
-              class="absolute inset-0 pointer-events-none"
-              style="
-                background: linear-gradient(
-                  to top,
-                  rgba(0, 0, 0, 0.56) 0%,
-                  rgba(0, 0, 0, 0.06) 48%,
-                  rgba(0, 0, 0, 0.24) 100%
-                );
-              "
-            />
-
-            <!-- Top-Left: Single Frosted Mode Pill -->
-            <span
-              class="absolute top-3 left-3 px-2.5 py-1 rounded-full text-[11px] font-medium tracking-wide"
-              style="
-                background: rgba(18, 18, 20, 0.62);
-                backdrop-filter: blur(16px) saturate(160%);
-                -webkit-backdrop-filter: blur(16px) saturate(160%);
-                color: #f5f5f7;
-                border: 1px solid rgba(255, 255, 255, 0.14);
-              "
-            >
-              {{ getModeLabel(card) }}
-            </span>
-
-            <!-- Top-Right: Hover-Reveal Overflow Menu (Edit / Delete) -->
-            <div
-              class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity duration-200"
-              @click.stop
-            >
+            <div class="flex items-center gap-1" @click.stop>
               <el-dropdown trigger="click" placement="bottom-end">
                 <button
                   type="button"
-                  class="w-8 h-8 rounded-full border-0 flex items-center justify-center cursor-pointer transition-colors"
-                  style="
-                    background: rgba(18, 18, 20, 0.68);
-                    backdrop-filter: blur(16px) saturate(160%);
-                    -webkit-backdrop-filter: blur(16px) saturate(160%);
-                    color: #f5f5f7;
-                    border: 1px solid rgba(255, 255, 255, 0.16);
-                  "
+                  class="w-7 h-7 rounded-[4px] border border-transparent bg-transparent flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--tavern-bg-hover)] hover:border-[var(--tavern-border-subtle)]"
+                  style="color: var(--tavern-text-muted)"
                   aria-label="剧本更多操作"
                   :data-testid="`script-card-menu-${card.id}`"
                 >
-                  <el-icon :size="15"><MoreFilled /></el-icon>
+                  <el-icon :size="14"><MoreFilled /></el-icon>
                 </button>
                 <template #dropdown>
                   <el-dropdown-menu>
@@ -562,50 +566,121 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <!-- Lower Minimal Card Body -->
+          <!-- Upper 16:10 Celestial Portrait Plate -->
+          <div
+            class="relative aspect-[16/10] w-full overflow-hidden cursor-pointer shrink-0 border-b"
+            style="
+              background: var(--tavern-bg-input);
+              border-color: var(--tavern-border-subtle);
+            "
+            @click="startChatWithCard(card)"
+          >
+            <img
+              v-if="card.avatarUrl"
+              :src="resolveMediaUrl(card.avatarUrl)"
+              :alt="card.name"
+              class="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+            />
+            <div
+              v-else
+              class="relative w-full h-full flex items-center justify-center"
+              style="background: var(--tavern-bg-input)"
+            >
+              <!-- Authored Celestial Orbital Rings Placeholder -->
+              <svg
+                viewBox="0 0 320 200"
+                class="absolute inset-0 w-full h-full"
+                fill="none"
+                aria-hidden="true"
+              >
+                <circle cx="160" cy="100" r="66" stroke="var(--tavern-border-subtle)" stroke-dasharray="3 4" />
+                <circle cx="160" cy="100" r="42" stroke="var(--tavern-border)" />
+                <line x1="60" y1="100" x2="260" y2="100" stroke="var(--tavern-border-subtle)" />
+                <line x1="160" y1="24" x2="160" y2="176" stroke="var(--tavern-border-subtle)" />
+                <circle cx="202" cy="70" r="2.8" fill="var(--tavern-accent)" />
+                <circle cx="112" cy="134" r="2.2" fill="var(--tavern-ember)" />
+              </svg>
+              <span
+                class="atlas-display relative z-10 text-4xl font-bold select-none"
+                style="color: var(--tavern-accent)"
+              >
+                {{ card.name.slice(0, 1).toUpperCase() }}
+              </span>
+            </div>
+          </div>
+
+          <!-- Lower Plate Body -->
           <div class="p-5 flex-1 flex flex-col justify-between gap-4">
-            <div class="space-y-2.5">
+            <div class="space-y-3">
               <h2
-                class="text-[17px] font-semibold tracking-[-0.015em] m-0 truncate"
+                class="atlas-display text-[19px] font-bold tracking-[0.01em] m-0 truncate cursor-pointer transition-colors group-hover:text-[var(--tavern-accent)]"
                 style="color: var(--tavern-text-primary)"
+                @click="startChatWithCard(card)"
               >
                 {{ card.name }}
               </h2>
 
-              <!-- Pinned Story Goal Led by Warm Gold Dot -->
-              <div class="flex items-start gap-2">
-                <span
-                  class="w-1.5 h-1.5 rounded-full mt-[6px] shrink-0"
-                  style="background: var(--tavern-accent)"
-                />
+              <!-- Pinned Story Goal inside Full-Border Coordinate Inset -->
+              <div
+                class="rounded-[6px] px-3 py-2.5 border flex items-start gap-2"
+                style="
+                  background: var(--tavern-bg-input);
+                  border-color: var(--tavern-border-subtle);
+                "
+              >
+                <svg
+                  viewBox="0 0 16 16"
+                  class="w-3.5 h-3.5 mt-[3px] shrink-0"
+                  fill="currentColor"
+                  aria-hidden="true"
+                  style="color: var(--tavern-accent)"
+                >
+                  <path d="M8 1l1.7 4.7L14.5 7.5 9.7 9.3 8 14l-1.7-4.7-4.8-1.8 4.8-1.8L8 1z" />
+                </svg>
                 <p
-                  class="text-[13px] font-medium leading-[1.45] m-0 line-clamp-2"
+                  class="text-[12.5px] font-medium leading-[1.5] m-0 line-clamp-2"
                   style="color: var(--tavern-text-primary)"
                 >
                   {{ card.storyGoal || '自由展开 5–15 分钟沉浸互动短剧情' }}
                 </p>
               </div>
 
-              <!-- Muted 2-Line Description -->
+              <!-- 2-Line Description -->
               <p
-                class="text-[13px] leading-relaxed m-0 line-clamp-2"
+                class="text-[13px] leading-[1.62] m-0 line-clamp-2"
                 style="color: var(--tavern-text-secondary)"
               >
-                {{ card.description || card.personality || '点击开始入戏，步入这一场午夜剧场。' }}
+                {{ card.description || card.personality || '点击开始入戏，步入这一场深夜剧场。' }}
               </p>
             </div>
 
-            <!-- Single Clean Entry Action -->
-            <div class="pt-1 flex items-center justify-between">
+            <!-- Plate Footer: Magnitude Dots + Entry Action -->
+            <div
+              class="pt-3.5 border-t flex items-center justify-between gap-3"
+              style="border-color: var(--tavern-border-subtle)"
+            >
+              <div class="flex items-center gap-1.5" :title="`${getModeLabel(card)}模式`">
+                <span
+                  v-for="dot in 4"
+                  :key="dot"
+                  class="atlas-mag-dot"
+                  :class="[
+                    dot === 1 ? 'w-2 h-2' : dot === 2 ? 'w-1.5 h-1.5' : 'w-1.5 h-1.5',
+                    dot <= getMagnitudeCount(card) ? 'is-lit' : ''
+                  ]"
+                  aria-hidden="true"
+                />
+              </div>
+
               <button
                 type="button"
-                class="inline-flex items-center gap-1 text-[13.5px] font-semibold bg-transparent border-0 p-0 cursor-pointer transition-opacity hover:opacity-80"
+                class="inline-flex items-center gap-1.5 text-[13px] font-semibold bg-transparent border-0 p-0 cursor-pointer transition-colors hover:text-[var(--tavern-accent-bright)]"
                 style="color: var(--tavern-accent)"
                 :data-testid="`start-script-btn-${card.id}`"
                 @click="startChatWithCard(card)"
               >
                 <span>开始入戏</span>
-                <span aria-hidden="true">→</span>
+                <el-icon :size="13"><ArrowRight /></el-icon>
               </button>
             </div>
           </div>
@@ -625,10 +700,6 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.script-search-capsule :deep(.el-input__wrapper) {
-  border-radius: 9999px !important;
-}
-
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
